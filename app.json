@@ -41,7 +41,8 @@
         {
           "locationWhenInUsePermission": "يستخدم المنحل موقعك لتحديد مكان المنحل"
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker"
     ],
     "extra": {
       "router": {},

@@ -7,11 +7,9 @@ import { Session } from '@supabase/supabase-js'
 
 SplashScreen.preventAutoHideAsync()
 
-// Force RTL for Arabic throughout the app
-if (!I18nManager.isRTL) {
-  I18nManager.allowRTL(true)
-  I18nManager.forceRTL(true)
-}
+// Force RTL for Arabic — must be set before any render
+I18nManager.allowRTL(true)
+I18nManager.forceRTL(true)
 
 // ─── Auth guard ───────────────────────────────────────────────────────────────
 // SDK 52 uses useSegments + useRouter instead of Stack.Protected

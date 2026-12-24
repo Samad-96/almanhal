@@ -1,0 +1,4 @@
+# The function checks the user's sign-in itself (handler.ts), so it also works
+# with the project's new-style API keys.
+[functions.assistant]
+verify_jwt = false

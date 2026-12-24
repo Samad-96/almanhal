@@ -1,12 +1,14 @@
 import { useCallback, useState } from 'react'
 import {
-  View, Text, FlatList, TouchableOpacity,
-  StyleSheet, ActivityIndicator, Pressable, Alert,
+  View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator, Alert,
 } from 'react-native'
 import { useRouter, useFocusEffect } from 'expo-router'
+import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
-import { colors, fontSizes } from '../../lib/theme'
+import { ui } from '../../lib/theme'
+import { formatDateAr } from '../../lib/dates'
+import { AppHeader, RoundButton, BigButton, Card, SectionTitle } from '../../components/ui'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -15,8 +17,15 @@ interface ApiaryRow {
   name:         string
   region:       string | null
   target_flora: string | null
+  season_start: string | null
+  season_end:   string | null
   hive_count:   number
 }
+
+// An apiary is a seasonal stay: no end date = the current one.
+const isActive = (a: ApiaryRow) => !a.season_end
+const period = (a: ApiaryRow) => (a.season_start ? formatDateAr(a.season_start, 'monthYear') : 'بدون تاريخ')
+const sortKey = (a: ApiaryRow) => a.season_start ?? ''
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -34,20 +43,34 @@ export default function ApiariesList() {
     setLoading(true)
     const { data, error } = await supabase
       .from('apiaries')
-      .select('apiary_id, name, region, target_flora, hives(count)')
-      .order('name')
+      .select('apiary_id, name, region, target_flora, season_start, season_end, hives(count)')
 
     if (error) { setError(error.message); setLoading(false); return }
+    setError(null)
 
     const rows: ApiaryRow[] = (data ?? []).map((a: any) => ({
       apiary_id:    a.apiary_id,
       name:         a.name,
       region:       a.region,
       target_flora: a.target_flora,
+      season_start: a.season_start,
+      season_end:   a.season_end,
       hive_count:   a.hives?.[0]?.count ?? 0,
     }))
+    // Newest stay first
+    rows.sort((x, y) => sortKey(y).localeCompare(sortKey(x)))
     setApiaries(rows)
     setLoading(false)
+  }
+
+  // Long press on a card: edit or delete (keeps the old screen's functions
+  // without small icons on every card)
+  function openMenu(item: ApiaryRow) {
+    Alert.alert(item.name, period(item), [
+      { text: 'تعديل المنحل', onPress: () => router.push(`/(app)/apiary/${item.apiary_id}/edit`) },
+      { text: 'حذف المنحل', style: 'destructive', onPress: () => confirmDelete(item) },
+      { text: 'إلغاء', style: 'cancel' },
+    ])
   }
 
   function confirmDelete(item: ApiaryRow) {
@@ -78,191 +101,113 @@ export default function ApiariesList() {
     setDeletingId(null)
   }
 
+  function openAccount() {
+    Alert.alert(profile?.name ?? 'الحساب', undefined, [
+      { text: 'تسجيل الخروج', style: 'destructive', onPress: signOut },
+      { text: 'إلغاء', style: 'cancel' },
+    ])
+  }
+
+  const current = apiaries.filter(isActive)
+  const past    = apiaries.filter(a => !isActive(a))
+
+  const renderCard = (item: ApiaryRow) => {
+    const active = isActive(item)
+    const busy = deletingId === item.apiary_id
+    return (
+      <Pressable
+        key={item.apiary_id}
+        onPress={() => !busy && router.push(`/(app)/apiary/${item.apiary_id}`)}
+        onLongPress={() => openMenu(item)}
+        accessibilityRole="button"
+        accessibilityLabel={`${item.name} ${period(item)}`}
+        style={({ pressed }) => [s.apCard, active && s.apCardNow, (pressed || busy) && { opacity: 0.7 }]}
+      >
+        <View style={[s.apIcon, !active && { backgroundColor: '#E7E5E4' }]}>
+          <Ionicons name="file-tray-stacked" size={30} color={ui.ink} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <View style={s.nameRow}>
+            <Text style={s.apName} numberOfLines={1}>{item.name}</Text>
+            {active && <Text style={s.tag}>نشط</Text>}
+          </View>
+          <Text style={s.apPeriod}>{period(item)}</Text>
+          <Text style={s.apMeta} numberOfLines={1}>
+            {item.hive_count} خلية{item.region ? ` · ${item.region}` : ''}
+          </Text>
+        </View>
+        {busy
+          ? <ActivityIndicator color={ui.bad} />
+          : <View style={[s.go, active && { backgroundColor: ui.ink }]}>
+              <Ionicons name="chevron-back" size={26} color={active ? '#fff' : ui.ink} />
+            </View>}
+      </Pressable>
+    )
+  }
+
   return (
     <View style={s.root}>
-
-      {/* Header */}
-      <View style={s.header}>
-        <View style={s.headerContent}>
-          <View style={s.headerLeft}>
-            <Pressable onPress={signOut} style={s.iconBtn}>
-              <Text style={s.iconBtnText}>خروج</Text>
-            </Pressable>
-            {profile?.name && <Text style={s.userName}>{profile.name}</Text>}
-          </View>
-          <Text style={s.headerTitle}>المناحل 🐝</Text>
-          <View style={s.headerRight}>
-            <Pressable
-              style={s.iconCircleBtn}
-              onPress={() => router.push('/(app)/cost-per-kg')}
-            >
-              <Text style={s.iconCircleBtnText}>📊</Text>
-            </Pressable>
-            <Pressable
-              style={s.addBtn}
-              onPress={() => router.push('/(app)/apiary/add')}
-            >
-              <Text style={s.addBtnText}>＋</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
-
-      {/* Content */}
-      {loading && (
-        <View style={s.center}>
-          <ActivityIndicator color={colors.amber[500]} size="large" />
-        </View>
-      )}
-      {error && (
-        <View style={s.errorBox}>
-          <Text style={s.errorText}>خطأ: {error}</Text>
-        </View>
-      )}
-      {!loading && !error && apiaries.length === 0 && (
-        <View style={s.center}>
-          <Text style={s.emptyEmoji}>🌿</Text>
-          <Text style={s.emptyTitle}>لا توجد مناحل بعد</Text>
-          <Text style={s.emptyHint}>اضغط + لإضافة أول منحل</Text>
-        </View>
-      )}
-
-      <FlatList
-        data={apiaries}
-        keyExtractor={item => item.apiary_id}
-        contentContainerStyle={s.list}
-        renderItem={({ item }) => {
-          const isDeleting = deletingId === item.apiary_id
-          return (
-            <TouchableOpacity
-              style={[s.card, isDeleting && s.cardDeleting]}
-              onPress={() => !isDeleting && router.push(`/(app)/apiary/${item.apiary_id}`)}
-              activeOpacity={0.75}
-            >
-              {/* Delete button — top-right corner */}
-              <Pressable
-                style={s.deleteBtn}
-                onPress={() => confirmDelete(item)}
-                hitSlop={8}
-              >
-                {isDeleting
-                  ? <ActivityIndicator size="small" color={colors.red[500]} />
-                  : <Text style={s.deleteBtnText}>🗑️</Text>
-                }
-              </Pressable>
-
-              {/* Edit apiary button */}
-              <Pressable
-                style={s.editBtn}
-                onPress={() => router.push(`/(app)/apiary/${item.apiary_id}/edit`)}
-                hitSlop={8}
-              >
-                <Text style={s.editBtnText}>✏️</Text>
-              </Pressable>
-
-              {/* Card content */}
-              <View style={s.cardBody}>
-                <Text style={s.cardName}>{item.name}</Text>
-                <View style={s.cardMeta}>
-                  {item.region && (
-                    <Text style={s.cardMetaText}>📍 {item.region}</Text>
-                  )}
-                  {item.target_flora && (
-                    <Text style={s.cardMetaText}>🌸 {item.target_flora}</Text>
-                  )}
-                </View>
-              </View>
-
-              {/* Hive count badge */}
-              <View style={s.hiveBadge}>
-                <Text style={s.hiveBadgeNumber}>{item.hive_count}</Text>
-                <Text style={s.hiveBadgeLabel}>خلية</Text>
-              </View>
-            </TouchableOpacity>
-          )
-        }}
+      <AppHeader
+        title="المناحل"
+        compact
+        right={
+          <>
+            <RoundButton icon="stats-chart" label="الإحصاء وتكلفة الكيلو" onPress={() => router.push('/(app)/cost-per-kg')} />
+            <RoundButton icon="person-circle-outline" label="الحساب" onPress={openAccount} />
+          </>
+        }
       />
 
+      <ScrollView contentContainerStyle={s.body}>
+        {loading && <ActivityIndicator color={ui.amber} size="large" style={{ marginTop: 40 }} />}
+
+        {error && (
+          <Card style={{ borderColor: ui.bad }}>
+            <Text style={s.errorText}>تعذّر تحميل المناحل: {error}</Text>
+            <BigButton label="إعادة المحاولة" icon="refresh" variant="outline" onPress={fetchApiaries} style={{ marginTop: 12 }} />
+          </Card>
+        )}
+
+        {!loading && !error && apiaries.length === 0 && (
+          <Card style={{ alignItems: 'center', gap: 8 }}>
+            <Text style={{ fontSize: 48 }}>🐝</Text>
+            <Text style={s.emptyTitle}>لا توجد مناحل بعد</Text>
+            <Text style={s.emptyHint}>ابدأ بإضافة منحلك الأول</Text>
+          </Card>
+        )}
+
+        {current.length > 0 && <SectionTitle>المنحل الحالي</SectionTitle>}
+        {current.map(renderCard)}
+
+        {past.length > 0 && <SectionTitle>مواسم سابقة</SectionTitle>}
+        {past.map(renderCard)}
+
+        {!loading && apiaries.length > 0 && (
+          <Text style={s.hint}>اضغط مطولاً على منحل لتعديله أو حذفه</Text>
+        )}
+
+        {!loading && (
+          <BigButton label="منحل جديد" icon="add" variant="outline" onPress={() => router.push('/(app)/apiary/add')} />
+        )}
+      </ScrollView>
     </View>
   )
 }
 
 const s = StyleSheet.create({
-  root:             { flex: 1, backgroundColor: colors.gray[50] },
-
-  // Header
-  header:           { backgroundColor: colors.gray[900], paddingTop: 56, paddingBottom: 16, paddingHorizontal: 16 },
-  headerContent:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  headerLeft:       { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headerTitle:      { fontSize: fontSizes.xl, fontWeight: '800', color: colors.white },
-  iconBtn:          { paddingVertical: 4, paddingHorizontal: 8, borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.1)' },
-  iconBtnText:      { color: colors.gray[400], fontSize: fontSizes.xs },
-  userName:         { color: colors.gray[400], fontSize: fontSizes.xs },
-  headerRight:      { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  iconCircleBtn:    { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.gray[700], alignItems: 'center', justifyContent: 'center' },
-  iconCircleBtnText:{ fontSize: 18 },
-  addBtn:           { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.amber[500], alignItems: 'center', justifyContent: 'center' },
-  addBtnText:       { color: colors.white, fontSize: 22, lineHeight: 28, fontWeight: '300' },
-
-  // States
-  center:           { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 80 },
-  emptyEmoji:       { fontSize: 52, marginBottom: 12 },
-  emptyTitle:       { fontSize: fontSizes.base, color: colors.gray[500], marginBottom: 4 },
-  emptyHint:        { fontSize: fontSizes.sm, color: colors.gray[400] },
-  errorBox:         { margin: 16, backgroundColor: colors.red[50], borderRadius: 12, padding: 14 },
-  errorText:        { color: colors.red[600], fontSize: fontSizes.sm, textAlign: 'center' },
-
-  // List
-  list:             { padding: 16, gap: 12 },
-  card: {
-    backgroundColor: colors.white,
-    borderRadius: 16,
-    padding: 16,
-    paddingTop: 28,               // extra top space for the delete button
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderWidth: 1,
-    borderColor: colors.gray[100],
-    shadowColor: colors.black,
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  cardDeleting:     { opacity: 0.5, borderColor: colors.red[100] },
-
-  // Delete button
-  deleteBtn: {
-    position: 'absolute',
-    top: 8,
-    left: 10,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: colors.red[100],
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  deleteBtnText:    { fontSize: 13, lineHeight: 16 },
-  editBtn: {
-    position: 'absolute',
-    top: 8,
-    left: 40,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: colors.amber[100],
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  editBtnText: { fontSize: 13, lineHeight: 16 },
-
-  cardBody:         { flex: 1 },
-  cardName:         { fontSize: fontSizes.base, fontWeight: '700', color: colors.gray[900], textAlign: 'right', marginBottom: 4 },
-  cardMeta:         { flexDirection: 'row', gap: 12, justifyContent: 'flex-end' },
-  cardMetaText:     { fontSize: fontSizes.xs, color: colors.gray[500] },
-  hiveBadge:        { alignItems: 'center', backgroundColor: colors.amber[100], borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, marginRight: 12 },
-  hiveBadgeNumber:  { fontSize: fontSizes.xl, fontWeight: '800', color: colors.amber[600] },
-  hiveBadgeLabel:   { fontSize: fontSizes.xs, color: colors.amber[600] },
+  root:       { flex: 1, backgroundColor: ui.paper },
+  body:       { padding: 16, gap: 14, paddingBottom: 40 },
+  apCard:     { backgroundColor: ui.card, borderRadius: 22, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 14, borderWidth: 1.5, borderColor: ui.line, elevation: 2, shadowColor: '#7c4a0a', shadowOpacity: 0.1, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
+  apCardNow:  { borderWidth: 3, borderColor: ui.ink },
+  apIcon:     { width: 64, height: 64, borderRadius: 20, backgroundColor: ui.amber, alignItems: 'center', justifyContent: 'center' },
+  nameRow:    { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  apName:     { fontSize: 21, fontWeight: '900', color: ui.ink, flexShrink: 1 },
+  tag:        { backgroundColor: ui.good, color: '#fff', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 2, fontSize: 15, fontWeight: '700', overflow: 'hidden' },
+  apPeriod:   { fontSize: 17, fontWeight: '700', color: ui.amberDeep },
+  apMeta:     { fontSize: 16, color: ui.ink2 },
+  go:         { width: 52, height: 52, borderRadius: 26, backgroundColor: ui.tint, alignItems: 'center', justifyContent: 'center' },
+  hint:       { fontSize: 15, color: ui.ink2, textAlign: 'center' },
+  errorText:  { fontSize: 17, fontWeight: '700', color: ui.bad },
+  emptyTitle: { fontSize: 21, fontWeight: '900', color: ui.ink },
+  emptyHint:  { fontSize: 17, color: ui.ink2 },
 })

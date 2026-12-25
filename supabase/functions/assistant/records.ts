@@ -43,7 +43,9 @@ export const RECORDS: Record<string, RecordSpec> = {
   expense: { table: 'hive_expenses', label: 'مصروف خلية', target: 'hive', fields: {
     expense_date: { type: 'date', label: 'التاريخ', required: true },
     category:     { type: 'enum', label: 'النوع', required: true, values: { queen: 'ملكة', swarm_buy: 'طرود', box: 'صندوق', frames_wax: 'إطارات وشمع', wax: 'شمع', tools: 'أدوات', feeding: 'تغذية' } },
-    amount:       money('المبلغ', true),
+    quantity:     { type: 'number', label: 'الكمية', min: 0.1, max: 100000 },
+    unit:         { type: 'enum', label: 'الوحدة', values: { queen: 'ملكة', swarm: 'طرد', box: 'صندوق', frame: 'برواز', kg: 'كغ', sheet: 'لوح', piece: 'قطعة', liter: 'لتر' } },
+    amount:       money('المبلغ كله', true),
     notes } },
   harvest: { table: 'harvests', label: 'حصاد', target: 'apiary', fields: {
     harvest_date: { type: 'date', label: 'التاريخ', required: true },

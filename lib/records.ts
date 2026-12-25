@@ -2,12 +2,19 @@
 import type { Option } from '../components/fields'
 
 type Row = Record<string, any>
-export type FieldSpec =
+export type FieldSpec = {
+  /** Hidden together with this optional column */
+  needs?: string
+} & (
   | { k: string; type: 'date' | 'text' | 'long' | 'phone'; label: string; required?: boolean; placeholder?: string }
   | { k: string; type: 'number'; label: string; required?: boolean; unit?: string; decimals?: boolean; asText?: boolean }
   | { k: string; type: 'one'; label: string; required?: boolean; options: Option[]; as?: 'number' | 'boolean' }
   | { k: string; type: 'flags'; label: string; required?: boolean; options: Option[] } // one yes/no column per option
   | { k: string; type: 'sum'; label: string; of: [string, string]; unit: string }
+  | { k: 'quantity'; type: 'quantity'; label: string } // its unit follows the kind of expense
+  | { k: 'unit'; type: 'unit'; label: string }
+  | { k: 'each'; type: 'each'; label: string }         // price of one, shown only
+)
 
 export interface RecordSpec {
   table: string; pk: string; param: string; date: string
@@ -33,6 +40,18 @@ export const STRENGTH  = { strong: 'قوية', medium: 'متوسطة', weak: 'ض
 export const VARROA    = { 1: 'خفيفة', 2: 'متوسطة', 3: 'كثيرة' } as Record<string, string>
 export const METHOD    = { strip: 'شرائط', spray: 'رش', dribble: 'تقطير', feed: 'تغذية', other: 'أخرى' } as Record<string, string>
 export const CATEGORY  = { queen: 'ملكة', swarm_buy: 'طرود', box: 'صندوق', frames_wax: 'إطارات وشمع', wax: 'شمع', tools: 'أدوات', feeding: 'تغذية' } as Record<string, string>
+export const UNIT      = { queen: 'ملكة', swarm: 'طرد', box: 'صندوق', frame: 'برواز', kg: 'كغ', sheet: 'لوح', piece: 'قطعة', liter: 'لتر' } as Record<string, string>
+export const UNITS_OF  = { queen: ['queen'], swarm_buy: ['swarm'], box: ['box'], frames_wax: ['frame'], wax: ['kg', 'sheet'], tools: ['piece'], feeding: ['kg', 'liter'] } as Record<string, string[]>
+/** The chosen unit, or the usual one when the kind of expense was changed. */
+export const unitFor = (category: unknown, unit: unknown): string | null => {
+  const allowed = UNITS_OF[String(category)] ?? []
+  return allowed.includes(String(unit)) ? String(unit) : allowed[0] ?? null
+}
+const bought = (r: Row) => {
+  const name = CATEGORY[r.category] ?? r.category
+  if (r.quantity == null) return name
+  return ['queen', 'swarm', 'box', 'piece'].includes(r.unit) ? `${name} × ${num(r.quantity)}` : `${name} ${num(r.quantity)} ${UNIT[r.unit] ?? ''}`.trim()
+}
 export const TRANSPORT = { car: 'سيارة', public: 'مواصلات', walk: 'مشياً' } as Record<string, string>
 export const PURPOSE   = { purpose_inspection: 'فحص الخلايا', purpose_treatment: 'علاج', purpose_harvest: 'حصاد', purpose_other: 'أخرى' } as Record<string, string>
 export const QUALITY   = { premium: 'ممتاز', good: 'جيد', average: 'متوسط' } as Record<string, string>
@@ -66,14 +85,17 @@ export const RECORDS = {
     line: r => join(r.product_name, r.dosage, METHOD[r.method], r.cost && `${num(r.cost)} ل.س`),
   },
   expense: {
-    table: 'hive_expenses', pk: 'expense_id', param: 'expenseId', date: 'expense_date', owner: 'hive', title: 'مصروف', list: 'مصاريف', icon: 'cash-outline',
+    table: 'hive_expenses', pk: 'expense_id', param: 'expenseId', date: 'expense_date', owner: 'hive', title: 'مصروف', list: 'مصاريف', icon: 'cash-outline', optionalColumn: 'quantity',
     fields: [
       date('expense_date'),
       { k: 'category', type: 'one', label: 'النوع', required: true, options: o(CATEGORY) },
-      { k: 'amount', type: 'number', label: 'المبلغ', unit: 'ل.س', required: true },
+      { k: 'quantity', type: 'quantity', label: 'الكمية', needs: 'quantity' },
+      { k: 'unit', type: 'unit', label: 'الوحدة', needs: 'quantity' },
+      { k: 'amount', type: 'number', label: 'المبلغ كله', unit: 'ل.س', required: true },
+      { k: 'each', type: 'each', label: 'سعر الواحدة', needs: 'quantity' },
       notes,
     ],
-    line: r => join(`${num(r.amount)} ل.س`, CATEGORY[r.category] ?? r.category, r.notes),
+    line: r => join(`${num(r.amount)} ل.س`, bought(r), r.notes),
     total: a => `${num(a.reduce((t, r) => t + Number(r.amount ?? 0), 0))} ل.س`,
   },
   harvest: {
@@ -147,7 +169,9 @@ export function toRow(s: RecordSpec, v: Values): Row {
   const row: Row = {}
   for (const f of s.fields) {
     const x = v[f.k]
-    if (f.type === 'sum') continue
+    if (f.type === 'sum' || f.type === 'each') continue
+    if (f.type === 'quantity') { row.quantity = Number(x) > 0 ? Number(x) : null; continue }
+    if (f.type === 'unit') { row.unit = Number(v.quantity) > 0 ? unitFor(v.category, x) : null; continue }
     if (f.type === 'flags') { for (const opt of f.options) row[opt.value] = (x as string[]).includes(opt.value); continue }
     const text = String(x ?? '').trim()
     row[f.k] = !text ? null

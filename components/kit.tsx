@@ -42,6 +42,7 @@ const BTN = {
   honey: { bg: kit.honey, fg: kit.ink },
   dark:  { bg: kit.ink,   fg: '#fff' },
   soft:  { bg: kit.alt,   fg: kit.ink },
+  danger: { bg: kit.badBg, fg: kit.bad },
   glass: { bg: 'rgba(255,255,255,0.14)', fg: '#fff' },
 }
 export function Button({ label, icon, onPress, look = 'honey', small, style }: {

@@ -49,10 +49,10 @@ export const hiveLook = {
 
 // Status badge colours for hive status
 export const hiveStatusCls: Record<string, { bg: string; text: string; label: string }> = {
-  active:  { bg: colors.green[100],  text: colors.green[700],  label: 'نشط'   },
-  dead:    { bg: colors.red[100],    text: colors.red[600],    label: 'ميت'   },
-  sold:    { bg: colors.gray[100],   text: colors.gray[700],   label: 'مباع'  },
-  merged:  { bg: colors.blue[100],   text: colors.blue[700],   label: 'مدمج'  },
+  active:  { bg: colors.green[100],  text: colors.green[700],  label: 'نشطة'   },
+  dead:    { bg: colors.red[100],    text: colors.red[600],    label: 'ميتة'   },
+  sold:    { bg: colors.gray[100],   text: colors.gray[700],   label: 'مباعة'  },
+  merged:  { bg: colors.blue[100],   text: colors.blue[700],   label: 'مدمجة'  },
 }
 
 // Origin badge colours

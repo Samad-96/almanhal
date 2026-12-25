@@ -1,392 +1,128 @@
-import { useCallback, useState } from 'react'
-import {
-  View, Text, FlatList, Pressable, TextInput,
-  StyleSheet, ActivityIndicator, Alert,
-} from 'react-native'
-import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router'
-import { supabase } from '../../../../lib/supabase'
+import { useCallback, useRef, useState } from 'react'
+import { Alert, Pressable, StyleSheet, View } from 'react-native'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
+import { Ionicons } from '@expo/vector-icons'
 import { useAuth } from '../../../../contexts/AuthContext'
-import { colors, fontSizes } from '../../../../lib/theme'
+import { hives as countHives } from '../../../../lib/arabic'
+import { byLabel, type Hive, todayISO } from '../../../../lib/attention'
+import { isCurrent, loadHives, loadPlaces, period, type Place, rememberPlace } from '../../../../lib/places'
+import { supabase } from '../../../../lib/supabase'
+import { kit } from '../../../../lib/theme'
+import { DateField, Field, NumberField, OneField, TextField } from '../../../../components/fields'
+import { FormScreen } from '../../../../components/FormScreen'
+import { Button, Card, Chip, k, shadow, T, Tip } from '../../../../components/kit'
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-interface HiveOption {
-  hive_id: string
-  label:   string
-}
-
-interface ApiaryOption {
-  apiary_id: string
-  name:      string
-  region:    string | null
-}
-
-// ─── Component ────────────────────────────────────────────────────────────────
-
+/** Move hives to another place. All are selected at first, because they usually move together. */
 export default function MoveHives() {
-  const router      = useRouter()
-  const { id }      = useLocalSearchParams<{ id: string }>()  // current apiary
+  const router = useRouter()
+  const { id } = useLocalSearchParams<{ id: string }>()
   const { session } = useAuth()
+  const [hives,  setHives]  = useState<Hive[]>([])
+  const [places, setPlaces] = useState<Place[]>([])
+  const [chosen, setChosen] = useState<Set<string>>(new Set())
+  const [to,     setTo]     = useState<string | null>(null)
+  const [v, setV] = useState({ date: todayISO(), ended: 'yes' as string | null, driver: '', car: '', fee: '', fuel: '', km: '', notes: '' })
+  const [loading, setLoading] = useState(true)
+  const [busy,    setBusy]    = useState(false)
+  const [dirty,   setDirty]   = useState(false)
+  const [error,   setError]   = useState<string | null>(null)
+  const first = useRef(true)
+  // Set once the hives have moved: a retry then only saves what is still missing
+  const moved = useRef(false)
 
-  const [hives,         setHives]         = useState<HiveOption[]>([])
-  const [apiaries,      setApiaries]      = useState<ApiaryOption[]>([])
-  const [selectedHives, setSelectedHives] = useState<Set<string>>(new Set())
-  const [destApiary,    setDestApiary]    = useState<string | null>(null)
-  const [currentName,   setCurrentName]   = useState('')
-  const [loading,       setLoading]       = useState(true)
-  const [saving,        setSaving]        = useState(false)
+  useFocusEffect(useCallback(() => {
+    if (moved.current) return
+    (async () => {
+      try {
+        const [h, p] = await Promise.all([loadHives(id), loadPlaces()])
+        const active = h.filter(x => x.status === 'active').sort(byLabel)
+        setHives(active); setPlaces(p); setError(null)
+        if (first.current) { setChosen(new Set(active.map(x => x.hive_id))); first.current = false }
+      } catch (e: any) { setError(`لا أستطيع التحميل الآن. ${e.message}`) }
+      setLoading(false)
+    })()
+  }, [id]))
 
-  // ── Transport details (optional)
-  const [driverName,    setDriverName]    = useState('')
-  const [vehicleInfo,   setVehicleInfo]   = useState('')
-  const [driverCost,    setDriverCost]    = useState('')
-  const [fuelCost,      setFuelCost]      = useState('')
-  const [distanceKm,    setDistanceKm]    = useState('')
-  const [departureTime, setDepartureTime] = useState('')
-  const [arrivalTime,   setArrivalTime]   = useState('')
-  const [transitNotes,  setTransitNotes]  = useState('')
+  const here = places.find(p => p.apiary_id === id)
+  const target = places.find(p => p.apiary_id === to)
+  const all = chosen.size === hives.length
+  const asksEnd = all && !!here && isCurrent(here)
+  const set = (key: keyof typeof v) => (x: any) => { setV(p => ({ ...p, [key]: x })); setDirty(true) }
+  const toggle = (h: string) => { setChosen(p => { const n = new Set(p); n.has(h) ? n.delete(h) : n.add(h); return n }); setDirty(true) }
 
-  useFocusEffect(useCallback(() => { fetchData() }, [id]))
+  async function save() {
+    if (!chosen.size) { setError('اختر خلية واحدة على الأقل.'); return }
+    if (!target) { setError('اختر المكان الجديد.'); return }
+    setBusy(true); setError(null)
+    const ids = [...chosen]
+    const fail = (m: string) => { setBusy(false); setError(m) }
 
-  async function fetchData() {
-    setLoading(true)
-
-    const [hivesRes, apiariesRes] = await Promise.all([
-      supabase
-        .from('hives')
-        .select('hive_id, label')
-        .eq('apiary_id', id)
-        .eq('status', 'active')
-        .order('label'),
-      supabase
-        .from('apiaries')
-        .select('apiary_id, name, region')
-        .neq('apiary_id', id)       // exclude current apiary
-        .order('name'),
-    ])
-
-    // get current apiary name for display
-    const { data: cur } = await supabase
-      .from('apiaries')
-      .select('name')
-      .eq('apiary_id', id)
-      .single()
-
-    setCurrentName(cur?.name ?? '')
-    setHives(hivesRes.data ?? [])
-    setApiaries(apiariesRes.data ?? [])
-
-    // auto-select all hives (dad always moves everything)
-    const allIds = new Set((hivesRes.data ?? []).map((h: any) => h.hive_id as string))
-    setSelectedHives(allIds)
-
-    setLoading(false)
-  }
-
-  function toggleHive(hiveId: string) {
-    setSelectedHives(prev => {
-      const next = new Set(prev)
-      next.has(hiveId) ? next.delete(hiveId) : next.add(hiveId)
-      return next
-    })
-  }
-
-  function selectAll() {
-    setSelectedHives(new Set(hives.map(h => h.hive_id)))
-  }
-
-  function clearAll() {
-    setSelectedHives(new Set())
-  }
-
-  const allSelected = selectedHives.size === hives.length && hives.length > 0
-
-  async function move() {
-    if (selectedHives.size === 0) { Alert.alert('تنبيه', 'اختر خلية واحدة على الأقل'); return }
-    if (!destApiary)              { Alert.alert('تنبيه', 'اختر المنحل الوجهة');         return }
-
-    setSaving(true)
-    const hiveIds = Array.from(selectedHives)
-
-    // 1. Update apiary_id on each selected hive
-    const { error: updateErr } = await supabase
-      .from('hives')
-      .update({ apiary_id: destApiary })
-      .in('hive_id', hiveIds)
-
-    if (updateErr) {
-      setSaving(false)
-      Alert.alert('خطأ', updateErr.message)
-      return
+    if (!moved.current) {
+      const { error: err } = await supabase.from('hives').update({ apiary_id: to }).in('hive_id', ids)
+      if (err) { fail(`لم تُنقل الخلايا. ${err.message}`); return }
+      moved.current = true
     }
-
-    // 2. Log one transit record per hive (including transport details)
-    const logs = hiveIds.map(hiveId => ({
-      user_id:        session!.user.id,
-      hive_id:        hiveId,
-      from_apiary_id: id,
-      to_apiary_id:   destApiary,
-      moved_at:       new Date().toISOString().split('T')[0],
-      driver_name:    driverName.trim()    || null,
-      vehicle_info:   vehicleInfo.trim()   || null,
-      driver_cost:    driverCost           ? parseFloat(driverCost)  : null,
-      fuel_cost:      fuelCost             ? parseFloat(fuelCost)    : null,
-      distance_km:    distanceKm           ? parseFloat(distanceKm)  : null,
-      departure_time: departureTime.trim() || null,
-      arrival_time:   arrivalTime.trim()   || null,
-      transit_notes:  transitNotes.trim()  || null,
-    }))
-
-    await supabase.from('transit_logs').insert(logs)
-
-    setSaving(false)
-
-    const destName = apiaries.find(a => a.apiary_id === destApiary)?.name ?? ''
-    Alert.alert(
-      'تم النقل ✅',
-      `تم نقل ${hiveIds.length} خلية إلى "${destName}" بنجاح.`,
-      [{ text: 'حسناً', onPress: () => router.back() }],
-    )
-  }
-
-  if (loading) {
-    return (
-      <View style={s.root}>
-        <Header name={currentName} onBack={() => router.back()} />
-        <View style={s.center}><ActivityIndicator color={colors.amber[500]} size="large" /></View>
-      </View>
-    )
+    // One row per hive, each with the full cost: the cost screens count every trip once
+    const { error: err } = await supabase.from('transit_logs').insert(ids.map(hive_id => ({
+      user_id: session!.user.id, hive_id, from_apiary_id: id, to_apiary_id: to, moved_at: v.date,
+      driver_name: v.driver.trim() || null, vehicle_info: v.car.trim() || null, driver_cost: v.fee ? Number(v.fee) : null, fuel_cost: v.fuel ? Number(v.fuel) : null,
+      distance_km: v.km ? Number(v.km) : null, transit_notes: v.notes.trim() || null,
+    })))
+    if (err) { fail(`انتقلت الخلايا، لكن تكاليف النقل لم تُحفظ. اضغط حفظ مرة أخرى. ${err.message}`); return }
+    const end = asksEnd && v.ended === 'yes' ? await supabase.from('apiaries').update({ season_end: v.date }).eq('apiary_id', id) : null
+    await rememberPlace(to!)
+    setBusy(false)
+    Alert.alert('تم النقل', `انتقلت ${countHives(ids.length)} إلى ${target.name}.${end?.error ? `\nلم أستطع إنهاء الموسم القديم. يمكنك ذلك من تعديل المكان.` : ''}`,
+      [{ text: 'حسناً', onPress: () => router.dismissTo('/(app)') }], { cancelable: false })
   }
 
   return (
-    <View style={s.root}>
-      <Header name={currentName} onBack={() => router.back()} />
-
-      <FlatList
-        data={[]}           // we render everything as headers/sections manually
-        ListHeaderComponent={(
-          <View style={s.body}>
-
-            {/* ── Section 1: Select hives ── */}
-            <View style={s.sectionHeader}>
-              <Text style={s.sectionTitle}>الخلايا المراد نقلها</Text>
-              <Pressable onPress={allSelected ? clearAll : selectAll}>
-                <Text style={s.selectAllBtn}>
-                  {allSelected ? 'إلغاء الكل' : 'تحديد الكل'}
-                </Text>
-              </Pressable>
+    <FormScreen title="نقل خلايا" sub={here ? `من ${here.name} · ${period(here)}` : ''} loading={loading} busy={busy} dirty={dirty} error={error} save="نقل" onSave={save}>
+      {hives.length === 0 ? <Tip>لا خلايا نشطة هنا لنقلها.</Tip> : (
+        <>
+          <Field label="أي خلايا؟" required>
+            <View style={k.between}>
+              <T w="bold">{chosen.size} من {hives.length}</T>
+              <Chip label={all ? 'إلغاء الكل' : 'اختيار الكل'} onPress={() => { setChosen(all ? new Set() : new Set(hives.map(h => h.hive_id))); setDirty(true) }} />
             </View>
-
-            {hives.length === 0 ? (
-              <View style={s.emptyBox}>
-                <Text style={s.emptyText}>لا توجد خلايا نشطة في هذا المنحل</Text>
-              </View>
-            ) : (
-              <View style={s.card}>
-                {hives.map((hive, i) => {
-                  const checked = selectedHives.has(hive.hive_id)
-                  return (
-                    <Pressable
-                      key={hive.hive_id}
-                      style={[s.hiveRow, i < hives.length - 1 && s.hiveRowBorder]}
-                      onPress={() => toggleHive(hive.hive_id)}
-                    >
-                      <View style={[s.checkbox, checked && s.checkboxChecked]}>
-                        {checked && <Text style={s.checkmark}>✓</Text>}
-                      </View>
-                      <View style={[s.hiveDot, { backgroundColor: colors.amber[100] }]}>
-                        <Text style={s.hiveDotText}>{hive.label}</Text>
-                      </View>
-                      <Text style={s.hiveLabel}>خلية {hive.label}</Text>
-                    </Pressable>
-                  )
-                })}
-              </View>
-            )}
-
-            {/* ── Section 2: Select destination ── */}
-            <Text style={[s.sectionTitle, { marginTop: 8 }]}>المنحل الوجهة</Text>
-
-            {apiaries.length === 0 ? (
-              <View style={s.emptyBox}>
-                <Text style={s.emptyText}>لا توجد مناحل أخرى — أضف منحلاً جديداً أولاً</Text>
-              </View>
-            ) : (
-              <View style={s.card}>
-                {apiaries.map((ap, i) => {
-                  const selected = destApiary === ap.apiary_id
-                  return (
-                    <Pressable
-                      key={ap.apiary_id}
-                      style={[s.apiaryRow, i < apiaries.length - 1 && s.hiveRowBorder, selected && s.apiaryRowSelected]}
-                      onPress={() => setDestApiary(ap.apiary_id)}
-                    >
-                      <View style={[s.radio, selected && s.radioSelected]}>
-                        {selected && <View style={s.radioDot} />}
-                      </View>
-                      <View style={s.apiaryInfo}>
-                        <Text style={[s.apiaryName, selected && s.apiaryNameSelected]}>{ap.name}</Text>
-                        {ap.region && <Text style={s.apiaryRegion}>{ap.region}</Text>}
-                      </View>
-                    </Pressable>
-                  )
-                })}
-              </View>
-            )}
-
-            {/* ── Section 3: Transport details ── */}
-            <Text style={[s.sectionTitle, { marginTop: 8 }]}>تفاصيل النقل (اختياري)</Text>
-            <View style={s.card}>
-              <TransportField label="اسم السائق"         value={driverName}    onChange={setDriverName}    border />
-              <TransportField label="معلومات المركبة"    value={vehicleInfo}   onChange={setVehicleInfo}   border />
-              <TransportField label="أجر السائق (ل.س)"   value={driverCost}    onChange={setDriverCost}    border keyboardType="decimal-pad" />
-              <TransportField label="تكلفة الوقود (ل.س)" value={fuelCost}      onChange={setFuelCost}      border keyboardType="decimal-pad" />
-              <TransportField label="المسافة (كم)"       value={distanceKm}    onChange={setDistanceKm}    border keyboardType="decimal-pad" />
-              <TransportField label="وقت الانطلاق"       value={departureTime} onChange={setDepartureTime} border placeholder="مثال: 06:00" />
-              <TransportField label="وقت الوصول"         value={arrivalTime}   onChange={setArrivalTime}   border placeholder="مثال: 10:30" />
-              <TransportField label="ملاحظات النقل"      value={transitNotes}  onChange={setTransitNotes}  />
+            <View style={s.grid}>
+              {hives.map(h => {
+                const on = chosen.has(h.hive_id)
+                return (
+                  <Pressable key={h.hive_id} onPress={() => toggle(h.hive_id)} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={`خلية ${h.label}`} style={[s.hive, on && { backgroundColor: kit.ink }]}>
+                    <T w="bold" size={18} color={on ? '#fff' : kit.ink} lines={1}>{h.label}</T>
+                  </Pressable>
+                )
+              })}
             </View>
-
-            {/* ── Move button ── */}
-            <Pressable
-              style={[s.moveBtn, (saving || selectedHives.size === 0 || !destApiary) && s.moveBtnDisabled]}
-              onPress={move}
-              disabled={saving || selectedHives.size === 0 || !destApiary}
-            >
-              {saving
-                ? <ActivityIndicator color={colors.white} />
-                : <Text style={s.moveBtnText}>
-                    نقل {selectedHives.size > 0 ? `${selectedHives.size} ` : ''}خلية 🚚
-                  </Text>
-              }
-            </Pressable>
-
-            <View style={{ height: 32 }} />
-          </View>
-        )}
-        keyExtractor={() => 'header'}
-        renderItem={null}
-      />
-    </View>
+          </Field>
+          <Field label="إلى أين؟" required>
+            {places.filter(p => p.apiary_id !== id).map(p => (
+              <Card key={p.apiary_id} onPress={() => { setTo(p.apiary_id); setDirty(true) }} style={[k.row, { minHeight: 72 }, to === p.apiary_id && { backgroundColor: kit.ink }]}>
+                <View style={{ flex: 1 }}>
+                  <T w="bold" color={to === p.apiary_id ? '#fff' : kit.ink} lines={1}>{p.name}</T>
+                  <T size={16} color={to === p.apiary_id ? kit.onDark : kit.ink2}>{period(p)}{isCurrent(p) ? '' : ' · موسم سابق'}</T>
+                </View>
+                {to === p.apiary_id && <Ionicons name="checkmark" size={28} color={kit.honey} />}
+              </Card>
+            ))}
+            <Button label="مكان جديد" icon="add" look="soft" small onPress={() => router.push('/(app)/apiary/add')} />
+          </Field>
+          <DateField label="متى؟" required value={v.date} onChange={set('date')} />
+          {asksEnd && <OneField label={`هل انتهى الموسم في ${here!.name}؟`} required options={[{ value: 'yes', label: 'نعم' }, { value: 'no', label: 'لا' }]} value={v.ended} onChange={set('ended')} />}
+          <NumberField label="أجرة السائق" unit="ل.س" value={v.fee} onChange={set('fee')} />
+          <NumberField label="الوقود" unit="ل.س" value={v.fuel} onChange={set('fuel')} />
+          <NumberField label="المسافة" unit="كم" decimals value={v.km} onChange={set('km')} />
+          <TextField label="اسم السائق" value={v.driver} onChange={set('driver')} />
+          <TextField label="المركبة" value={v.car} onChange={set('car')} />
+          <TextField label="ملاحظات" long value={v.notes} onChange={set('notes')} />
+        </>
+      )}
+    </FormScreen>
   )
 }
-
-// ─── TransportField sub-component ────────────────────────────────────────────
-
-function TransportField({
-  label, value, onChange, border = false, keyboardType = 'default', placeholder,
-}: {
-  label: string
-  value: string
-  onChange: (t: string) => void
-  border?: boolean
-  keyboardType?: 'default' | 'decimal-pad'
-  placeholder?: string
-}) {
-  return (
-    <View style={[tf.wrap, border && tf.border]}>
-      <Text style={tf.label}>{label}</Text>
-      <TextInput
-        style={tf.input}
-        value={value}
-        onChangeText={onChange}
-        placeholder={placeholder ?? '—'}
-        placeholderTextColor={colors.gray[400]}
-        textAlign="right"
-        keyboardType={keyboardType}
-      />
-    </View>
-  )
-}
-
-const tf = StyleSheet.create({
-  wrap:   { paddingVertical: 12 },
-  border: { borderBottomWidth: 1, borderBottomColor: colors.gray[100] },
-  label:  { fontSize: fontSizes.xs, color: colors.gray[500], textAlign: 'right', marginBottom: 6 },
-  input:  { fontSize: fontSizes.base, color: colors.gray[900], textAlign: 'right', paddingVertical: 2 },
-})
-
-// ─── Header sub-component ─────────────────────────────────────────────────────
-
-function Header({ name, onBack }: { name: string; onBack: () => void }) {
-  return (
-    <View style={s.header}>
-      <Pressable onPress={onBack} style={s.backBtn}>
-        <Text style={s.backBtnText}>→</Text>
-      </Pressable>
-      <View style={{ flex: 1, alignItems: 'center' }}>
-        <Text style={s.headerTitle}>نقل الخلايا 🚚</Text>
-        {name ? <Text style={s.headerSub}>من: {name}</Text> : null}
-      </View>
-      <View style={{ width: 36 }} />
-    </View>
-  )
-}
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  root:              { flex: 1, backgroundColor: colors.gray[50] },
-
-  // Header
-  header:            {
-    backgroundColor: colors.gray[900],
-    paddingTop: 56, paddingBottom: 16, paddingHorizontal: 16,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-  },
-  backBtn:           { padding: 6, borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.1)' },
-  backBtnText:       { color: colors.white, fontSize: fontSizes.lg },
-  headerTitle:       { fontSize: fontSizes.lg, fontWeight: '700', color: colors.white },
-  headerSub:         { fontSize: fontSizes.xs, color: colors.gray[400], marginTop: 2 },
-
-  // Body
-  body:              { padding: 16, gap: 12 },
-  center:            { flex: 1, alignItems: 'center', justifyContent: 'center' },
-
-  sectionHeader:     { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  sectionTitle:      { fontSize: fontSizes.sm, fontWeight: '700', color: colors.gray[700], textAlign: 'right' },
-  selectAllBtn:      { fontSize: fontSizes.sm, color: colors.amber[600], fontWeight: '600' },
-
-  card:              {
-    backgroundColor: colors.white, borderRadius: 16,
-    borderWidth: 1, borderColor: colors.gray[100], overflow: 'hidden',
-  },
-
-  // Hive rows
-  hiveRow:           { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
-  hiveRowBorder:     { borderBottomWidth: 1, borderBottomColor: colors.gray[100] },
-  checkbox:          {
-    width: 22, height: 22, borderRadius: 6,
-    borderWidth: 2, borderColor: colors.gray[300],
-    alignItems: 'center', justifyContent: 'center',
-  },
-  checkboxChecked:   { backgroundColor: colors.amber[500], borderColor: colors.amber[500] },
-  checkmark:         { color: colors.white, fontSize: 13, fontWeight: '700' },
-  hiveDot:           { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  hiveDotText:       { fontSize: fontSizes.sm, fontWeight: '800', color: colors.amber[600] },
-  hiveLabel:         { flex: 1, fontSize: fontSizes.base, color: colors.gray[800], textAlign: 'right' },
-
-  // Apiary rows
-  apiaryRow:         { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
-  apiaryRowSelected: { backgroundColor: colors.amber[100] + '66' },
-  radio:             {
-    width: 22, height: 22, borderRadius: 11,
-    borderWidth: 2, borderColor: colors.gray[300],
-    alignItems: 'center', justifyContent: 'center',
-  },
-  radioSelected:     { borderColor: colors.amber[500] },
-  radioDot:          { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.amber[500] },
-  apiaryInfo:        { flex: 1, alignItems: 'flex-end' },
-  apiaryName:        { fontSize: fontSizes.base, color: colors.gray[800], fontWeight: '600' },
-  apiaryNameSelected:{ color: colors.amber[700] },
-  apiaryRegion:      { fontSize: fontSizes.xs, color: colors.gray[400] },
-
-  // Empty
-  emptyBox:          { backgroundColor: colors.white, borderRadius: 16, padding: 20, alignItems: 'center', borderWidth: 1, borderColor: colors.gray[100] },
-  emptyText:         { fontSize: fontSizes.sm, color: colors.gray[400] },
-
-  // Move button
-  moveBtn:           { backgroundColor: colors.amber[500], borderRadius: 14, padding: 16, alignItems: 'center', marginTop: 8 },
-  moveBtnDisabled:   { opacity: 0.45 },
-  moveBtnText:       { color: colors.white, fontSize: fontSizes.base, fontWeight: '700' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  hive: { width: '18%', flexGrow: 1, maxWidth: 80, minHeight: 58, borderRadius: 16, backgroundColor: kit.card, alignItems: 'center', justifyContent: 'center', ...shadow },
 })

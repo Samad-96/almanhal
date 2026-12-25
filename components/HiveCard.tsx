@@ -33,7 +33,7 @@ export function HiveCard({ hive, placeName, onClose, onStep, onDelete }: {
       {i && (
         <>
           <View style={k.row}><Fact label="آخر فحص" value={ago(daysAgo(i.check_date))} /><Fact label="الحالة" value={HEALTH[i.overall_health ?? 0] ?? '–'} /></View>
-          <View style={k.row}><Fact label="براويز الحضنة" value={i.brood_pattern ?? '–'} /><Fact label="العسل" value={STORES[i.honey_stores ?? ''] ?? '–'} /></View>
+          <View style={k.row}><Fact label="براويز الحضنة" value={/^\d+$/.test(i.brood_pattern ?? '') ? i.brood_pattern! : '–'} /><Fact label="العسل" value={STORES[i.honey_stores ?? ''] ?? '–'} /></View>
         </>
       )}
       <Button label={`فحص خلية ${hive.label}`} icon="clipboard-outline" onPress={() => open('/add-inspection')} />

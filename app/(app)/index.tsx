@@ -60,7 +60,7 @@ export default function Today() {
       <ScrollView contentContainerStyle={{ paddingBottom: BAR_SPACE + 30 }}>
         <Hero photo>
           <View style={k.between}>
-            <View style={s.date}><Ionicons name="sunny" size={20} color={kit.honey} /><T w="semi" size={15} color="#fff">{WEEKDAYS[now.getDay()]} {formatDateAr(now, 'dayMonth')}</T></View>
+            <View style={s.date}><Ionicons name="sunny" size={20} color={kit.honey} /><T w="semi" size={15} color="#fff" lines={1}>{`${WEEKDAYS[now.getDay()]} ${formatDateAr(now, 'dayMonth')}`.replace(/ /g, '\u00A0')}</T></View>
             <IconButton icon="person-outline" label="الحساب" dark onPress={account} />
           </View>
 
@@ -147,7 +147,7 @@ export default function Today() {
 }
 
 const s = StyleSheet.create({
-  date:  { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: 22, paddingHorizontal: 14, minHeight: 44 },
+  date:  { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: 22, paddingHorizontal: 14, minHeight: 44, minWidth: 250 },
   pulse: { flexDirection: 'row', height: 14, borderRadius: 7, overflow: 'hidden', gap: 3, backgroundColor: kit.alt },
   count: { flex: 1, borderRadius: 16, minHeight: 72, alignItems: 'center', justifyContent: 'center' },
   no:    { minWidth: 56, height: 56, paddingHorizontal: 6, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },

@@ -13,7 +13,7 @@ import { RECORDS, spec, toRow, toValues, type Values } from '../../../lib/record
 import { analyse, discard, getRecording, type Recording, type ReviewHive, update, uuid } from '../../../lib/recordings'
 import { supabase } from '../../../lib/supabase'
 import { hiveStatusCls, kit } from '../../../lib/theme'
-import { arrange, cleanLabel, DEFAULT_WALK, type Walk } from '../../../lib/voice'
+import { arrange, cleanLabel, DEFAULT_WALK, type Line, type Walk } from '../../../lib/voice'
 import { DateField, OneField, TextField } from '../../../components/fields'
 import { Honeycomb } from '../../../components/Honeycomb'
 import { Button, Card, Chip, IconButton, k, Sheet, T, Tip } from '../../../components/kit'
@@ -33,7 +33,7 @@ export default function Review() {
   const [rec,    setRec]    = useState<Recording | null>(null)
   const [place,  setPlace]  = useState<Place | null>(null)
   const [hives,  setHives]  = useState<Hive[] | null>(null)
-  const [order,  setOrder]  = useState<string[][] | null>(null)
+  const [order,  setOrder]  = useState<Line[] | null>(null)
   const [step,   setStep]   = useState<[number, number]>([0, 0])
   const [error,  setError]  = useState<string | null>(null)
   const [busy,   setBusy]   = useState(true)
@@ -60,7 +60,7 @@ export default function Review() {
     } catch (e: any) { if (alive.current) setError(e.message) }
     if (alive.current) setBusy(false)
   }
-  useEffect(() => { load(); return () => { alive.current = false } }, [])
+  useEffect(() => { alive.current = true; load(); return () => { alive.current = false } }, [])
 
   const byLabel = useMemo(() => new Map((hives ?? []).map(h => [cleanLabel(h.label), h])), [hives])
   const known = (h: ReviewHive) => (rec?.hive ? hives?.find(x => x.hive_id === rec.hive!.id) : byLabel.get(h.label))
@@ -93,10 +93,12 @@ export default function Review() {
   }
 
   // ── The picture of the place ───────────────────────────────────────────────
-  const rows = (rec?.review?.rows ?? []).map(r => ({ ...r, labels: r.labels.filter(l => ready.some(h => h.label === l)) })).filter(r => r.labels.length)
+  // Every hive he named is drawn, also numbers that still need correcting (faded), so the rows stay as he walked them
+  const isReady = (label: string) => ready.some(h => h.label === label)
+  const rows = (rec?.review?.rows ?? []).map(r => ({ ...r, labels: r.labels.filter(l => list.some(h => h.label === l && !h.skip)) })).filter(r => r.labels.length)
   const heardRows = rows.length > 1
-  const placed = (order ?? []).flat().filter(id => hives?.some(h => h.hive_id === id && h.status === 'active')).length
-  const canArrange = !rec?.hive && order !== null && ready.length > 1 && (heardRows || placed === 0)
+  const placed = (order ?? []).flat().filter(id => id && hives?.some(h => h.hive_id === id && h.status === 'active')).length
+  const canArrange = !rec?.hive && order !== null && rows.flatMap(r => r.labels).length > 1 && (heardRows || placed === 0)
   // He said where the rows end: drawn without asking, unless he only walked past a part of them
   const arrangeIt = canArrange && (useIt ?? (heardRows && ready.length >= placed))
   const picture = arrange(rows, walk)
@@ -128,7 +130,7 @@ export default function Review() {
         population_strength: h.population_strength, varroa_count: h.varroa_count, notes: h.notes,
       })), { onConflict: 'inspection_id', ignoreDuplicates: true })
       if (e) throw new Error(e.message)
-      if (arrangeIt) await saveOrder(apiary_id, user_id, picture.map(r => r.map(l => idOf(mine.find(h => h.label === l)!))))
+      if (arrangeIt) await saveOrder(apiary_id, user_id, picture.map(r => r.map(l => (l && isReady(l) ? idOf(mine.find(h => h.label === l)!) : null))).filter(r => r.some(x => x)))
       const rest = all.filter(h => !h.skip && !mine.includes(h))
       await update(recId, rest.length ? { review: { hives: rest, rows: [] } } : { done: true })
       Alert.alert('حُفظ', `${countHives(mine.length)}${rest.length ? `. بقي ${rest.length} يحتاج تصحيح الرقم، وهو محفوظ في الهاتف.` : ''}`)
@@ -198,13 +200,12 @@ export default function Review() {
             {canArrange && (
               <Card style={{ gap: 14 }}>
                 <T w="bold" size={20}>هكذا تقف الخلايا؟</T>
+                <Honeycomb hives={[]} rows={picture.map(r => r.map(l => (l ? heardHive(l) : null)))} width={Math.min(width, 520) - 72} dim={h => !isReady(h.label)} onPress={h => { const i = list.findIndex(x => x.label === h.label); setOpen({ i, label: list[i].label, values: toValues(FORM, list[i]) }) }} />
+                {rows.some(r => r.labels.some(l => !isReady(l))) && <Tip>الخلايا الباهتة رقمها غير معروف هنا. صحّحها أو أضفها أولاً لتُحفظ في مكانها.</Tip>}
                 <View style={[k.row, { flexWrap: 'wrap' }]}>
-                  <Chip label="نعم، ارسمها هكذا" on={arrangeIt} onPress={() => setUseIt(true)} />
-                  <Chip label="لا" on={!arrangeIt} onPress={() => setUseIt(false)} />
+                  <Chip label="نعم، احفظ هذا الترتيب" on={arrangeIt} onPress={() => setUseIt(true)} />
+                  <Chip label="لا تحفظه" on={!arrangeIt} onPress={() => setUseIt(false)} />
                 </View>
-                {arrangeIt && (
-                  <>
-                    <Honeycomb hives={[]} rows={picture.map(r => r.map(heardHive))} width={Math.min(width, 520) - 72} onPress={() => {}} />
                     {!heardRows && (
                       <View style={k.between}>
                         <T w="bold">كم خلية في الصف؟</T>
@@ -218,8 +219,6 @@ export default function Review() {
                     <OneField label="من أين بدأت الصف الأول؟" required options={[{ value: 'right', label: 'من اليمين' }, { value: 'left', label: 'من اليسار' }]} value={walk.from} onChange={v => setWalk(w => ({ ...w, from: v as Walk['from'] }))} />
                     {(!heardRows || askStep) && <OneField label="أين الصف الثاني؟" required options={[{ value: 'up', label: 'إلى الأعلى' }, { value: 'down', label: 'إلى الأسفل' }]} value={walk.step} onChange={v => setWalk(w => ({ ...w, step: v as Walk['step'] }))} />}
                     <OneField label="كيف تمشي في الصف التالي؟" required options={yesNo('أرجع من نهايته', 'أبدأ من البداية')} value={walk.back ? 'yes' : 'no'} onChange={v => setWalk(w => ({ ...w, back: v === 'yes' }))} />
-                  </>
-                )}
               </Card>
             )}
 

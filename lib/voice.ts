@@ -110,28 +110,38 @@ export interface Walk {
 }
 export const DEFAULT_WALK: Walk = { step: 'up', back: true, from: 'right', perRow: 5 }
 
-/** The picture of the place: rows from top to bottom, each from right to left. */
-export function arrange(rows: Row[], walk: Walk): string[][] {
+/** One row from right to left; null = an empty spot. */
+export type Line = (string | null)[]
+
+/** The picture of the place, top row first. A shorter row stands where he really walked it. */
+export function arrange(rows: Row[], walk: Walk): Line[] {
   let source = rows
   if (rows.length === 1 && rows[0].labels.length > walk.perRow) {
     source = []
     for (let i = 0; i < rows[0].labels.length; i += walk.perRow) source.push({ step: null, labels: rows[0].labels.slice(i, i + walk.perRow) })
   }
-  const picture: string[][] = []
-  let last: Step = walk.step
+  const picture: { labels: string[]; at: number; dir: 1 | -1 }[] = []
+  let last: Step = walk.step, at = 0
   source.forEach((r, i) => {
-    const flipped = (walk.from === 'left') !== (walk.back && i % 2 === 1)
-    const line = flipped ? [...r.labels].reverse() : r.labels
+    // Columns count from the right. Walking back starts above the end of the row before, otherwise at the first end again.
+    const dir = (walk.from === 'left') !== (walk.back && i % 2 === 1) ? -1 : 1
+    const row = { labels: r.labels, at: walk.back ? at : 0, dir } as const
+    at = row.at + dir * (r.labels.length - 1)
     if (i > 0) last = r.step ?? last
-    if (last === 'up' && i > 0) picture.unshift(line)
-    else picture.push(line)
+    if (last === 'up' && i > 0) picture.unshift(row)
+    else picture.push(row)
   })
-  return picture
+  const right = Math.min(...picture.map(r => Math.min(r.at, r.at + r.dir * (r.labels.length - 1))))
+  return picture.map(r => {
+    const line: Line = []
+    r.labels.forEach((l, n) => { line[r.at + r.dir * n - right] = l })
+    return Array.from(line, x => x ?? null)
+  })
 }
 
-const near = (rows: string[][]) => rows.filter(r => r.length)
+const near = (rows: Line[]) => rows.filter(r => r.some(x => x))
 /** Tap one hive, then another: two placed hives swap; a hive without a place goes after the other one. */
-export function rearrange(rows: string[][], a: string, b: string): string[][] {
+export function rearrange(rows: Line[], a: string, b: string): Line[] {
   if (a === b || !rows.some(r => r.includes(b))) return rows
   if (rows.some(r => r.includes(a))) return rows.map(r => r.map(x => (x === a ? b : x === b ? a : x)))
   return near(rows.map(r => r.flatMap(x => (x === b ? [b, a] : [x]))))

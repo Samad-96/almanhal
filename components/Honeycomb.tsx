@@ -29,9 +29,9 @@ const Cell = memo(function Cell({ hive, w, dim, picked, onPress }: { hive: Hive;
 
 /** `rows` = as the hives really stand, top row first. Without it they are simply listed five per row. */
 export function Honeycomb({ hives, rows, width, dim, picked, onPress }: {
-  hives: Hive[]; rows?: Hive[][]; width: number; dim?: (h: Hive) => boolean; picked?: string | null; onPress: (h: Hive) => void
+  hives: Hive[]; rows?: (Hive | null)[][]; width: number; dim?: (h: Hive) => boolean; picked?: string | null; onPress: (h: Hive) => void
 }) {
-  const lines: Hive[][] = rows ?? []
+  const lines: (Hive | null)[][] = rows ?? []
   if (!rows) for (let i = 0; i < hives.length; i += PER_ROW) lines.push(hives.slice(i, i + PER_ROW))
   const longest = Math.max(PER_ROW, ...lines.map(l => l.length))
   // Never smaller than a gloved finger can hit: long rows scroll sideways instead
@@ -40,8 +40,8 @@ export function Honeycomb({ hives, rows, width, dim, picked, onPress }: {
   const comb = (
     <View style={{ paddingBottom: Math.round(w * 0.24), width: Math.max(width, total) }}>
       {lines.map((r, i) => (
-        <View key={r[0].hive_id} style={{ flexDirection: 'row', gap: GAP, marginBottom: GAP - Math.round(w * 0.283), marginStart: i % 2 ? (w + GAP) / 2 : 0 }}>
-          {r.map(h => <Cell key={h.hive_id} hive={h} w={w} dim={!!dim?.(h)} picked={picked === h.hive_id} onPress={onPress} />)}
+        <View key={i} style={{ flexDirection: 'row', gap: GAP, marginBottom: GAP - Math.round(w * 0.283), marginStart: i % 2 ? (w + GAP) / 2 : 0 }}>
+          {r.map((h, n) => h === null ? <View key={n} style={{ width: w, height: Math.round(w * 1.13) }} /> : <Cell key={h.hive_id} hive={h} w={w} dim={!!dim?.(h)} picked={picked === h.hive_id} onPress={onPress} />)}
         </View>
       ))}
     </View>

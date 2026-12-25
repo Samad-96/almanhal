@@ -8,7 +8,7 @@ import { visits } from '../../../../lib/arabic'
 import { byLabel, dueHives, type Hive, stateOf } from '../../../../lib/attention'
 import { useAuth } from '../../../../contexts/AuthContext'
 import { loadOrder, saveOrder } from '../../../../lib/order'
-import { rearrange } from '../../../../lib/voice'
+import { type Line, rearrange } from '../../../../lib/voice'
 import { isCurrent, loadHives, loadPlaces, period, type Place, rememberPlace } from '../../../../lib/places'
 import { hiveLook, kit } from '../../../../lib/theme'
 import { Button, Card, Chip, Hero, IconButton, type IconName, k, T, Tip } from '../../../../components/kit'
@@ -36,8 +36,8 @@ export default function Apiary() {
   const [openId,  setOpenId]  = useState<string | null>(null)
   const [choosing, setChoosing] = useState(false)
   const { session } = useAuth()
-  const [order,   setOrder]   = useState<string[][] | null>(null)
-  const [moving,  setMoving]  = useState<{ rows: string[][]; first: string | null } | null>(null)
+  const [order,   setOrder]   = useState<Line[] | null>(null)
+  const [moving,  setMoving]  = useState<{ rows: Line[]; first: string | null } | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -72,8 +72,8 @@ export default function Apiary() {
   }), [hives, show, attention])
   // The real standing order, once he walked past them. Filters then only fade the others.
   const byId = useMemo(() => new Map(hives.map(h => [h.hive_id, h])), [hives])
-  const rows = (moving?.rows ?? order ?? []).map(r => r.map(x => byId.get(x)).filter((h): h is Hive => !!h && h.status === 'active')).filter(r => r.length)
-  const placedIds = new Set(rows.flat().map(h => h.hive_id))
+  const rows = (moving?.rows ?? order ?? []).map(r => r.map(x => { const h = x ? byId.get(x) : null; return h?.status === 'active' ? h : null })).filter(r => r.some(h => h))
+  const placedIds = new Set(rows.flat().map(h => h?.hive_id))
   const loose = (moving ? hives.filter(h => h.status === 'active') : shown).filter(h => !placedIds.has(h.hive_id))
   const visible = new Set(shown.map(h => h.hive_id))
 
@@ -83,7 +83,7 @@ export default function Apiary() {
     else setMoving({ rows: rearrange(moving.rows, moving.first, h.hive_id), first: null })
   }
   async function keepOrder() {
-    try { await saveOrder(id, session!.user.id, rows.map(r => r.map(h => h.hive_id))); await load() }
+    try { await saveOrder(id, session!.user.id, rows.map(r => r.map(h => h?.hive_id ?? null))); await load() }
     catch (e: any) { Alert.alert('لم يُحفظ الترتيب', e.message) }
   }
 
@@ -192,7 +192,7 @@ export default function Apiary() {
                     {shown.length === 0 && <Tip>لا توجد خلايا هنا.</Tip>}
                     {moving
                       ? <View style={k.row}><Button label="احفظ الترتيب" icon="checkmark" small style={{ flex: 1.4 }} onPress={keepOrder} /><Button label="إلغاء" look="soft" small style={{ flex: 1 }} onPress={() => setMoving(null)} /></View>
-                      : rows.length > 0 && current && <Button label="تصحيح ترتيب الخلايا" icon="swap-horizontal" look="soft" small onPress={() => { setShow('all'); setMoving({ rows: rows.map(r => r.map(h => h.hive_id)), first: null }) }} />}
+                      : rows.length > 0 && current && <Button label="تصحيح ترتيب الخلايا" icon="swap-horizontal" look="soft" small onPress={() => { setShow('all'); setMoving({ rows: rows.map(r => r.map(h => h?.hive_id ?? null)), first: null }) }} />}
                     <View style={[s.wrap, { gap: 14 }]}>
                       {Object.values(hiveLook).map(l => (
                         <View key={l.label} style={[k.row, { gap: 6 }]}>

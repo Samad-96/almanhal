@@ -1,12 +1,12 @@
 import { Stack } from 'expo-router'
-import { ui } from '../../lib/theme'
+import { kit } from '../../lib/theme'
 
 export default function AppLayout() {
   return (
     <Stack
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: ui.paper },
+        contentStyle: { backgroundColor: kit.paper },
         animation: 'slide_from_left', // RTL-friendly: slides from left (forward)
       }}
     />

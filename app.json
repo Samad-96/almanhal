@@ -42,7 +42,8 @@
           "locationWhenInUsePermission": "يستخدم المنحل موقعك لتحديد مكان المنحل"
         }
       ],
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "expo-font"
     ],
     "extra": {
       "router": {},

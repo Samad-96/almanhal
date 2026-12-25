@@ -20,54 +20,32 @@ export const fontSizes = {
   '3xl': 30,
 }
 
-// ─── Redesign 2026-12 (prototype v4): built for gloves, sunlight and dad ─────
-// Dark ink on light ground, amber header, big targets. See the vault's
-// work/ui-ux-design.md and the UX rules page for the reasoning.
-export const ui = {
-  ink:       '#1C1917',   // main text, primary buttons
-  ink2:      '#44403C',   // secondary text (still ≥ 7:1 on paper)
-  paper:     '#FFFBF2',   // screen background
-  card:      '#FFFFFF',
-  line:      '#E8D9B5',   // borders
-  tint:      '#FEF3C7',   // soft amber fill
-  amber:     '#F59E0B',
-  amberSoft: '#FCD34D',
-  amberDeep: '#92400E',
-  good:      '#15803D',
-  bad:       '#DC2626',
+// ─── New design (vault: work/prototype-5, work/screen-map.md) ────────────────
+// Warm paper, near-black, honey only for the main action. Built for gloves and
+// sunlight: text 18, labels 15 at least, main buttons 72 high.
+export const kit = {
+  paper: '#FAF9F5', card: '#FFFFFF', alt: '#F0EFE9',
+  ink:   '#111310', ink2: '#3A3D36', onDark: '#E3E2DC',
+  honey: '#F59E0B',
+  ok:    '#14532D', okBg:   '#DCFCE7',
+  warn:  '#78350F', warnBg: '#FEF3C7',
+  bad:   '#7F1D1D', badBg:  '#FEE2E2', red: '#B91C1C', green: '#15803D',
 }
 
-// Sizes: nothing under 15, body 18, targets at least 56–64 (gloves).
-export const uiSize = {
-  label: 15,
-  body: 18,
-  title: 22,
-  header: 28,
-  target: 64,
-  bigTarget: 80,
-  radius: 20,
+export const font = {
+  medium: 'IBMPlexSansArabic_500Medium',
+  semi:   'IBMPlexSansArabic_600SemiBold',
+  bold:   'IBMPlexSansArabic_700Bold',
 }
 
-// Hive state shown on tiles: colour AND a symbol (never colour alone).
-// 4 ممتازة · 3 جيدة · 2 وسط · 1 ضعيفة · 0 ميتة/غير نشطة · -1 لم تُفحص
-export const hiveState: Record<number, { bg: string; fg: string; label: string; mark: string }> = {
-  4:  { bg: '#15803D', fg: '#FFFFFF', label: 'ممتازة', mark: '✓✓' },
-  3:  { bg: '#84CC16', fg: '#1C1917', label: 'جيدة',   mark: '✓'  },
-  2:  { bg: '#FBBF24', fg: '#1C1917', label: 'وسط',    mark: '~'  },
-  1:  { bg: '#DC2626', fg: '#FFFFFF', label: 'ضعيفة',  mark: '!'  },
-  0:  { bg: '#57534E', fg: '#FFFFFF', label: 'غير نشطة', mark: '✕' },
-  [-1]: { bg: '#FFFFFF', fg: '#1C1917', label: 'لم تُفحص', mark: '?' },
-}
-
-/** overall_health is stored 5/4/3/2 (legacy 1 = ضعيفة) → tile level 4..1 */
-export function healthLevel(overallHealth: number | null | undefined, status?: string): number {
-  if (status && status !== 'active') return 0
-  if (overallHealth == null) return -1
-  if (overallHealth >= 5) return 4
-  if (overallHealth === 4) return 3
-  if (overallHealth === 3) return 2
-  return 1
-}
+// Colour AND symbol (Ionicons name), never colour alone
+export const hiveLook = {
+  problem: { bg: kit.red,    fg: '#FFFFFF', mark: 'alert', label: 'مشكلة' },
+  late:    { bg: kit.warnBg, fg: kit.warn,  mark: 'time', label: 'فحص متأخر' },
+  fair:    { bg: kit.honey,  fg: kit.ink,   mark: 'remove', label: 'وسط' },
+  good:    { bg: '#FFFFFF',  fg: kit.ok,    mark: 'checkmark', label: 'جيدة' },
+  off:     { bg: '#D9D7CD',  fg: kit.ink,   mark: 'close', label: 'غير نشطة' },
+} as const
 
 // Status badge colours for hive status
 export const hiveStatusCls: Record<string, { bg: string; text: string; label: string }> = {

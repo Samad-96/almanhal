@@ -1,256 +1,200 @@
 import { useCallback, useMemo, useState } from 'react'
-import {
-  View, Text, ScrollView, StyleSheet, ActivityIndicator, Alert, useWindowDimensions,
-} from 'react-native'
-import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router'
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
+import { StatusBar } from 'expo-status-bar'
+import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../../../lib/supabase'
-import { ui, healthLevel } from '../../../../lib/theme'
-import { formatDateAr } from '../../../../lib/dates'
-import {
-  AppHeader, RoundButton, RecordButton, SectionButton, StatBox, Chip,
-  HiveTile, HiveLegend, BigButton, Card,
-} from '../../../../components/ui'
+import { visits } from '../../../../lib/arabic'
+import { byLabel, dueHives, type Hive, stateOf } from '../../../../lib/attention'
+import { isCurrent, loadHives, loadPlaces, period, type Place, rememberPlace } from '../../../../lib/places'
+import { hiveLook, kit } from '../../../../lib/theme'
+import { Button, Card, Chip, Hero, IconButton, type IconName, k, T, Tip } from '../../../../components/kit'
+import { BAR_SPACE, BottomBar } from '../../../../components/BottomBar'
+import { HiveCard } from '../../../../components/HiveCard'
+import { Honeycomb } from '../../../../components/Honeycomb'
+import { PlaceSheet } from '../../../../components/PlaceSheet'
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+type Show = 'all' | 'attention' | 'problem' | 'late' | 'good'
+const EMPTY = { visits: 0, kg: 0, rent: 0 }
+const fmt = (n: number) => n.toLocaleString('en-US')
 
-interface HiveRow {
-  hive_id:   string
-  label:     string
-  status:    string
-  level:     number        // tile level, see healthLevel()
-  lastCheck: string | null
-  daysAgo:   number | null
-}
-
-interface ApiaryInfo {
-  name:         string
-  region:       string | null
-  target_flora: string | null
-  season_start: string | null
-  season_end:   string | null
-}
-
-type Filter = 'all' | 'active' | 'attention'
-type Sort   = 'worst' | 'number'
-
-const LATE_DAYS = 10
-// Weakest first: ضعيفة, وسط, لم تُفحص, جيدة, ممتازة, then inactive last
-const RANK: Record<number, number> = { 1: 0, 2: 1, [-1]: 2, 3: 3, 4: 4, 0: 5 }
-
-function daysSince(date: string | null): number | null {
-  if (!date) return null
-  const d = new Date(date)
-  if (isNaN(d.getTime())) return null
-  return Math.floor((Date.now() - d.getTime()) / 86_400_000)
-}
-
-// Numeric labels sort as numbers (2 before 10), others alphabetically
-function byLabel(a: HiveRow, b: HiveRow) {
-  const na = Number(a.label), nb = Number(b.label)
-  if (!isNaN(na) && !isNaN(nb)) return na - nb
-  return a.label.localeCompare(b.label)
-}
-
-// ─── Component ────────────────────────────────────────────────────────────────
-
-export default function ApiaryHives() {
+/** المنحل: all hives of one place as a honeycomb. */
+export default function Apiary() {
   const router = useRouter()
-  const { id } = useLocalSearchParams<{ id: string }>()
+  const { id, show: wanted } = useLocalSearchParams<{ id: string; show?: Show }>()
   const { width } = useWindowDimensions()
-
-  const [apiary,  setApiary]  = useState<ApiaryInfo | null>(null)
-  const [hives,   setHives]   = useState<HiveRow[]>([])
-  const [counts,  setCounts]  = useState({ visits: 0, kg: 0, rent: 0 })
-  const [loading, setLoading] = useState(true)
+  const [places,  setPlaces]  = useState<Place[]>([])
+  const [hives,   setHives]   = useState<Hive[]>([])
+  const [totals,  setTotals]  = useState(EMPTY)
+  const [loadedId, setLoadedId] = useState<string | null>(null)
   const [error,   setError]   = useState<string | null>(null)
-  const [filter,  setFilter]  = useState<Filter>('all')
-  const [sort,    setSort]    = useState<Sort>('worst')
-  const [lateOnly, setLateOnly] = useState(false)
+  const [show,    setShow]    = useState<Show>(wanted ?? 'all')
+  const [openId,  setOpenId]  = useState<string | null>(null)
+  const [choosing, setChoosing] = useState(false)
 
-  useFocusEffect(useCallback(() => { if (id) fetchData() }, [id]))
+  const load = useCallback(async () => {
+    try {
+      const [all, h, seen, harvests, rent] = await Promise.all([
+        loadPlaces(), loadHives(id),
+        supabase.from('visit_logs').select('visit_id', { count: 'exact', head: true }).eq('apiary_id', id),
+        supabase.from('harvests').select('kg_total').eq('apiary_id', id),
+        supabase.from('host_payments').select('amount').eq('apiary_id', id),
+      ])
+      const failed = seen.error ?? harvests.error ?? rent.error
+      if (failed) throw new Error(failed.message)
+      setPlaces(all); setHives(h.sort(byLabel))
+      setTotals({
+        visits: seen.count ?? 0,
+        kg:   (harvests.data ?? []).reduce((t, r) => t + Number(r.kg_total ?? 0), 0),
+        rent: (rent.data ?? []).reduce((t, r) => t + Number(r.amount ?? 0), 0),
+      })
+      setLoadedId(id); setError(null)
+      rememberPlace(id)
+    } catch (e: any) { setError(e.message) }
+  }, [id])
+  useFocusEffect(useCallback(() => { load() }, [load]))
 
-  async function fetchData() {
-    setLoading(true)
+  const ready = loadedId === id
+  const place = places.find(p => p.apiary_id === id) ?? null
+  const current = !!place && isCurrent(place)
+  const attention = useMemo(() => new Set(dueHives(hives).map(h => h.hive_id)), [hives])
+  const shown = useMemo(() => hives.filter(h => {
+    const st = stateOf(h)
+    return show === 'all' || (show === 'attention' ? attention.has(h.hive_id) : show === 'good' ? st === 'good' || st === 'fair' : st === show)
+  }), [hives, show, attention])
+  const open = shown.find(h => h.hive_id === openId) ?? null
 
-    const [apiaryRes, hivesRes, visitsRes, harvestsRes, paysRes] = await Promise.all([
-      supabase.from('apiaries').select('name, region, target_flora, season_start, season_end').eq('apiary_id', id).single(),
-      supabase.from('hives').select('hive_id, label, status, inspections(check_date, overall_health)').eq('apiary_id', id),
-      supabase.from('visit_logs').select('visit_id', { count: 'exact', head: true }).eq('apiary_id', id),
-      supabase.from('harvests').select('kg_total').eq('apiary_id', id),
-      supabase.from('host_payments').select('amount').eq('apiary_id', id),
-    ])
-
-    if (apiaryRes.error) { setError(apiaryRes.error.message); setLoading(false); return }
-    setError(null)
-    setApiary(apiaryRes.data)
-
-    const rows: HiveRow[] = (hivesRes.data ?? []).map((h: any) => {
-      const latest = [...(h.inspections ?? [])]
-        .sort((a: any, b: any) => String(b.check_date).localeCompare(String(a.check_date)))[0]
-      return {
-        hive_id:   h.hive_id,
-        label:     String(h.label),
-        status:    h.status,
-        level:     healthLevel(latest?.overall_health ?? null, h.status),
-        lastCheck: latest?.check_date ?? null,
-        daysAgo:   daysSince(latest?.check_date ?? null),
-      }
-    })
-    setHives(rows)
-    setCounts({
-      visits: visitsRes.count ?? 0,
-      kg:     (harvestsRes.data ?? []).reduce((s: number, r: any) => s + (Number(r.kg_total) || 0), 0),
-      rent:   (paysRes.data ?? []).reduce((s: number, r: any) => s + (Number(r.amount) || 0), 0),
-    })
-    setLoading(false)
+  function step(n: 1 | -1) {
+    const i = shown.findIndex(h => h.hive_id === openId)
+    setOpenId(shown[(i + n + shown.length) % shown.length].hive_id)
   }
 
-  // Long press on a tile: edit or delete (the old list had small icons per card)
-  function openHiveMenu(item: HiveRow) {
-    Alert.alert(`خلية ${item.label}`, undefined, [
-      { text: 'تعديل الخلية', onPress: () => router.push(`/(app)/hive/${item.hive_id}/edit`) },
-      { text: 'حذف الخلية', style: 'destructive', onPress: () => confirmDelete(item) },
+  const go = (path: string) => router.push(`/(app)/apiary/${id}/${path}` as any)
+
+  function deleteHive(h: Hive) {
+    Alert.alert('حذف الخلية', `هل تريد حذف خلية "${h.label}" وجميع فحوصاتها وسجلاتها؟ لا يمكن التراجع.`, [
+      { text: 'إلغاء', style: 'cancel' },
+      { text: 'حذف', style: 'destructive', onPress: async () => {
+        setOpenId(null)
+        for (const table of ['inspections', 'health_treatments', 'hive_expenses', 'harvests', 'transit_logs', 'hives']) {
+          const { error: err } = await supabase.from(table).delete().eq('hive_id', h.hive_id)
+          if (err) { Alert.alert('لم يكتمل الحذف', err.message); break }
+        }
+        load()
+      } },
+    ])
+  }
+
+  function deletePlace() {
+    Alert.alert('حذف المكان', `هل تريد حذف "${place?.name}" وجميع خلاياه؟ لا يمكن التراجع عن هذا الإجراء.`, [
+      { text: 'إلغاء', style: 'cancel' },
+      { text: 'حذف', style: 'destructive', onPress: async () => {
+        const ids = hives.map(h => h.hive_id)
+        const steps = [
+          () => ids.length ? supabase.from('inspections').delete().in('hive_id', ids) : null,
+          () => supabase.from('hives').delete().eq('apiary_id', id),
+          () => supabase.from('apiaries').delete().eq('apiary_id', id),
+        ]
+        for (const run of steps) {
+          const res = await run()
+          if (res?.error) { Alert.alert('لم يكتمل الحذف', res.error.message); load(); return }
+        }
+        router.dismissTo('/(app)')
+      } },
+    ])
+  }
+
+  function menu() {
+    Alert.alert(place?.name ?? '', undefined, [
+      { text: 'تعديل المكان', onPress: () => go('edit') },
+      { text: 'حذف المكان', style: 'destructive', onPress: deletePlace },
       { text: 'إلغاء', style: 'cancel' },
     ])
   }
 
-  function confirmDelete(item: HiveRow) {
-    Alert.alert(
-      'حذف الخلية',
-      `هل تريد حذف خلية "${item.label}" وجميع فحوصاتها وسجلاتها؟ لا يمكن التراجع.`,
-      [
-        { text: 'إلغاء', style: 'cancel' },
-        { text: 'حذف', style: 'destructive', onPress: () => deleteHive(item.hive_id) },
-      ],
-    )
-  }
-
-  async function deleteHive(hiveId: string) {
-    await supabase.from('inspections').delete().eq('hive_id', hiveId)
-    await supabase.from('health_treatments').delete().eq('hive_id', hiveId)
-    await supabase.from('hive_expenses').delete().eq('hive_id', hiveId)
-    await supabase.from('harvests').delete().eq('hive_id', hiveId)
-    await supabase.from('transit_logs').delete().eq('hive_id', hiveId)
-    const { error: err } = await supabase.from('hives').delete().eq('hive_id', hiveId)
-    if (err) { Alert.alert('خطأ', err.message); return }
-    setHives(prev => prev.filter(h => h.hive_id !== hiveId))
-  }
-
-  const activeCount    = hives.filter(h => h.status === 'active').length
-  const attention      = (h: HiveRow) => h.level === 1 || h.level === 2
-  const attentionCount = hives.filter(attention).length
-  const isLate         = (h: HiveRow) => h.status === 'active' && (h.daysAgo == null || h.daysAgo > LATE_DAYS)
-
-  const shown = useMemo(() => {
-    let list = hives.filter(h =>
-      filter === 'all' ? true : filter === 'active' ? h.status === 'active' : attention(h))
-    if (lateOnly) list = list.filter(isLate)
-    return [...list].sort(sort === 'worst'
-      ? (a, b) => RANK[a.level] - RANK[b.level] || (b.daysAgo ?? 999) - (a.daysAgo ?? 999) || byLabel(a, b)
-      : byLabel)
-  }, [hives, filter, sort, lateOnly])
-
-  // 5 tiles per row, filling the width (16 px side padding, 8 px gaps)
-  const tileSize = Math.floor((Math.min(width, 520) - 32 - 4 * 8) / 5)
-  const period = apiary?.season_start ? formatDateAr(apiary.season_start, 'monthYear') : null
-  const fmt = (n: number) => n.toLocaleString('en-US')
+  const records: [string, string, IconName, string][] = [
+    ['زيارات', visits(totals.visits), 'car-outline', 'visits'],
+    ['حصاد', `${fmt(totals.kg)} كغ`, 'water-outline', 'harvests'],
+    ['أجار الأرض', `${fmt(totals.rent)} ل.س`, 'home-outline', 'host-payments'],
+    ['نقل خلايا', 'إلى مكان آخر', 'swap-horizontal', 'move-hives'],
+  ]
 
   return (
-    <View style={s.root}>
-      <AppHeader
-        title={apiary?.name ?? '…'}
-        sub={[period, apiary?.season_end ? 'انتهى' : null, apiary?.region].filter(Boolean).join(' · ') || undefined}
-        onBack={() => router.back()}
-        right={<RoundButton icon="create-outline" label="تعديل المنحل" onPress={() => router.push(`/(app)/apiary/${id}/edit`)} />}
-      >
-        <RecordButton
-          title="سجّل فحص الخلايا"
-          sub="تسجيل صوتي واحد لكل خلايا المنحل"
-          onPress={() => router.push(`/(app)/apiary/${id}/voice-inspection`)}
-        />
-      </AppHeader>
+    <View style={k.screen}>
+      <StatusBar style="light" />
+      <ScrollView contentContainerStyle={{ paddingBottom: BAR_SPACE + 30 }}>
+        <Hero>
+          <View style={k.row}>
+            <Pressable onPress={() => setChoosing(true)} accessibilityRole="button" accessibilityLabel={`${place?.name ?? ''}، تغيير المكان`} style={{ flex: 1 }}>
+              <View style={[k.row, { gap: 6 }]}>
+                <T w="bold" size={26} color="#fff" lines={1} style={{ flexShrink: 1 }}>{place?.name ?? '…'}</T>
+                <Ionicons name="chevron-down" size={24} color={kit.onDark} />
+              </View>
+              {place && <T size={17} color={kit.onDark} lines={1}>{period(place)}{current ? '' : ' · موسم سابق'}{place.region ? ` · ${place.region}` : ''}</T>}
+            </Pressable>
+            <IconButton icon="create-outline" label="تعديل المكان أو حذفه" dark onPress={menu} />
+          </View>
+          {current && hives.length > 0 && <Button label="سجّل فحص الخلايا" icon="mic" onPress={() => go('voice-inspection')} />}
+        </Hero>
 
-      <ScrollView contentContainerStyle={s.body}>
-        {loading && <ActivityIndicator color={ui.amber} size="large" style={{ marginTop: 30 }} />}
-
-        {error && (
-          <Card style={{ borderColor: ui.bad }}>
-            <Text style={s.errorText}>تعذّر التحميل: {error}</Text>
-            <BigButton label="إعادة المحاولة" icon="refresh" variant="outline" onPress={fetchData} style={{ marginTop: 12 }} />
-          </Card>
-        )}
-
-        {!loading && !error && (
-          <>
-            <View style={s.row2}>
-              <SectionButton icon="car-outline" title="زيارات" sub={`${counts.visits} زيارة`} onPress={() => router.push(`/(app)/apiary/${id}/visits`)} />
-              <SectionButton icon="flask-outline" title="محاصيل" sub={`${fmt(counts.kg)} كغ`} onPress={() => router.push(`/(app)/apiary/${id}/harvests`)} />
-            </View>
-            <View style={s.row2}>
-              <SectionButton icon="home-outline" title="أجار الأرض" sub={`${fmt(counts.rent)} ل.س`} onPress={() => router.push(`/(app)/apiary/${id}/host-payments`)} />
-              <SectionButton icon="bus-outline" title="نقل خلايا" sub="إلى منحل آخر" onPress={() => router.push(`/(app)/apiary/${id}/move-hives`)} />
-            </View>
-
-            {hives.length === 0 ? (
-              <Card style={{ alignItems: 'center', gap: 8 }}>
-                <Text style={{ fontSize: 44 }}>🐝</Text>
-                <Text style={s.emptyTitle}>لا توجد خلايا بعد</Text>
-                <Text style={s.emptyHint}>أضف أول خلية بالزر في الأسفل</Text>
-              </Card>
-            ) : (
-              <>
-                <View style={s.row3}>
-                  <StatBox value={hives.length} label="خلية" selected={filter === 'all'} onPress={() => setFilter('all')} />
-                  <StatBox value={activeCount} label="نشطة" selected={filter === 'active'} onPress={() => setFilter('active')} />
-                  <StatBox value={attentionCount} label="تحتاج انتباه" danger selected={filter === 'attention'} onPress={() => setFilter('attention')} />
-                </View>
-
-                <View style={s.chips}>
-                  <Chip label="الأضعف أولاً" selected={sort === 'worst'} onPress={() => setSort('worst')} />
-                  <Chip label="حسب الرقم" selected={sort === 'number'} onPress={() => setSort('number')} />
-                  <Chip label="فحص متأخر" selected={lateOnly} onPress={() => setLateOnly(v => !v)} />
-                </View>
-
-                <HiveLegend />
-
-                {shown.length === 0
-                  ? <Text style={s.emptyHint}>لا توجد خلايا بهذا الفلتر</Text>
-                  : (
-                    <View style={s.grid}>
-                      {shown.map(h => (
-                        <HiveTile
-                          key={h.hive_id}
-                          label={h.label}
-                          level={h.level}
-                          late={isLate(h)}
-                          size={tileSize}
-                          onPress={() => router.push(`/(app)/hive/${h.hive_id}`)}
-                          onLongPress={() => openHiveMenu(h)}
-                        />
+        <View style={k.body}>
+          {!ready && !error && <ActivityIndicator color={kit.honey} size="large" style={{ marginVertical: 40 }} />}
+          {error && (
+            <Card style={{ gap: 12 }}>
+              <T w="bold" size={20}>لا أستطيع التحميل الآن</T>
+              <T size={16} color={kit.ink2}>{error}</T>
+              <Button label="إعادة المحاولة" icon="refresh" small onPress={load} />
+            </Card>
+          )}
+          {ready && !error && (
+            <>
+              {hives.length === 0
+                ? <Card style={{ gap: 12 }}><T w="bold" size={20}>لا خلايا هنا</T>{current && <Button label="خلية جديدة" icon="add" onPress={() => go('add-hive')} />}</Card>
+                : (
+                  <>
+                    <View style={s.wrap}>
+                      <Chip label="الكل" on={show === 'all'} onPress={() => setShow('all')} />
+                      <Chip label="تحتاج انتباه" count={attention.size} on={['attention', 'problem', 'late'].includes(show)} onPress={() => setShow('attention')} />
+                      <Chip label="مستقرة" on={show === 'good'} onPress={() => setShow('good')} />
+                    </View>
+                    {shown.length
+                      ? <Honeycomb hives={shown} width={Math.min(width, 520) - 40} onPress={h => setOpenId(h.hive_id)} />
+                      : <Tip>لا توجد خلايا هنا.</Tip>}
+                    <View style={[s.wrap, { gap: 14 }]}>
+                      {Object.values(hiveLook).map(l => (
+                        <View key={l.label} style={[k.row, { gap: 6 }]}>
+                          <View style={[s.dot, { backgroundColor: l.bg }]}><Ionicons name={l.mark} size={15} color={l.fg} /></View>
+                          <T size={15} color={kit.ink2}>{l.label}</T>
+                        </View>
                       ))}
                     </View>
-                  )}
-                <Text style={s.hint}>اضغط على خلية لفتحها · اضغط مطولاً لتعديلها أو حذفها</Text>
-              </>
-            )}
-
-            <BigButton label="خلية جديدة" icon="add" variant="outline" onPress={() => router.push(`/(app)/apiary/${id}/add-hive`)} />
-          </>
-        )}
+                  </>
+                )}
+              <T w="bold" size={20}>سجلات المكان</T>
+              <View style={s.wrap}>
+                {records.map(([label, sub, icon, path]) => (
+                  <Card key={path} onPress={() => go(path)} style={s.rec}>
+                    <Ionicons name={icon} size={26} color={kit.ink} />
+                    <T w="bold">{label}</T>
+                    <T size={16} color={kit.ink2} lines={1}>{sub}</T>
+                  </Card>
+                ))}
+              </View>
+              {current && hives.length > 0 && <Button label="خلية جديدة" icon="add" look="soft" small onPress={() => go('add-hive')} />}
+            </>
+          )}
+        </View>
       </ScrollView>
+      <BottomBar tab="apiary" place={place} hives={hives} onChangePlace={() => setChoosing(true)} />
+      <HiveCard hive={open} placeName={place?.name ?? ''} onClose={() => setOpenId(null)} onStep={step} onDelete={deleteHive} />
+      <PlaceSheet open={choosing} onClose={() => setChoosing(false)} places={places} selected={id}
+        onSelect={p => { setShow('all'); if (p.apiary_id !== id) router.replace(`/(app)/apiary/${p.apiary_id}`) }} />
     </View>
   )
 }
 
 const s = StyleSheet.create({
-  root:       { flex: 1, backgroundColor: ui.paper },
-  body:       { padding: 16, gap: 14, paddingBottom: 40 },
-  row2:       { flexDirection: 'row', gap: 10 },
-  row3:       { flexDirection: 'row', gap: 10 },
-  chips:      { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  grid:       { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  hint:       { fontSize: 15, color: ui.ink2, textAlign: 'center' },
-  errorText:  { fontSize: 17, fontWeight: '700', color: ui.bad },
-  emptyTitle: { fontSize: 21, fontWeight: '900', color: ui.ink },
-  emptyHint:  { fontSize: 17, color: ui.ink2, textAlign: 'center' },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  dot:  { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#E3E0D4' },
+  rec:  { flexBasis: '47%', flexGrow: 1, minHeight: 108, gap: 2 },
 })

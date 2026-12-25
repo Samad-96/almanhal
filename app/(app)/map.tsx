@@ -49,7 +49,7 @@ export default function MapScreen() {
       {error ? <View style={k.body}><LoadProblem message={error} onRetry={load} /></View>
         : !places ? <ActivityIndicator color={kit.honey} size="large" style={{ marginTop: 60 }} />
         : (
-          <View style={{ flex: 1, marginTop: -30, zIndex: -1 }}>
+          <View style={{ flex: 1 }}>
             <BeeMap pins={pins} selected={openId} onPin={select} />
             <View pointerEvents="box-none" style={{ position: 'absolute', left: 16, right: 16, bottom: BAR_SPACE + 24, gap: 10 }}>
               {open ? (

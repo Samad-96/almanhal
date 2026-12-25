@@ -7,6 +7,7 @@ import { days } from '../../../../lib/arabic'
 import { daysAgo, type Hive, newest, reasons } from '../../../../lib/attention'
 import { formatDateAr } from '../../../../lib/dates'
 import { type Kind, RECORDS, spec } from '../../../../lib/records'
+import { HivePhoto } from '../../../../components/HivePhoto'
 import { supabase } from '../../../../lib/supabase'
 import { hiveOriginCls, hiveStatusCls, kit } from '../../../../lib/theme'
 import { Button, Chip, Fact, IconButton, k, T, Tip } from '../../../../components/kit'
@@ -67,6 +68,7 @@ export default function HiveRecord() {
               <Button label="علاج" icon="medkit-outline" look="soft" small style={{ flex: 1 }} onPress={() => go('add-treatment')} />
               <Button label="مصروف" icon="cash-outline" look="soft" small style={{ flex: 1 }} onPress={() => go('add-expense')} />
             </View>
+            <HivePhoto hiveId={id} add />
             <T w="bold" size={20}>السجل</T>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               <Chip label="الكل" on={show === 'all'} onPress={() => setShow('all')} />

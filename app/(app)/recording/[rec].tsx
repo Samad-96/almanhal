@@ -162,7 +162,7 @@ export default function Review() {
           <Card style={{ gap: 12 }}>
             <T w="bold" size={20}>{error}</T>
             <T size={16} color={kit.ink2}>التسجيل محفوظ في هاتفك.</T>
-            {!rec?.review && <Button label="حاول الآن" icon="refresh" small onPress={load} />}
+            {!busy && (!rec?.review || !hives) && <Button label="حاول الآن" icon="refresh" small onPress={load} />}
             <Button label="لاحقاً" look="soft" small onPress={() => router.back()} />
           </Card>
         )}

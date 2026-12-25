@@ -11,6 +11,10 @@ import { isCurrent, loadHives, loadPlaces, pickPlace, type Place, rememberPlace 
 import { hiveLook, kit } from '../../lib/theme'
 import { Button, Card, Hero, IconButton, k, T, Tip } from '../../components/kit'
 import { BAR_SPACE, BottomBar } from '../../components/BottomBar'
+import { TaskCard } from '../../components/TaskCard'
+import { isThere } from '../../lib/assistant'
+import { todayISO } from '../../lib/attention'
+import { loadTasks, type Task } from '../../lib/tasks'
 import { Waiting } from '../../components/Waiting'
 import { PlaceSheet } from '../../components/PlaceSheet'
 
@@ -25,6 +29,8 @@ export default function Today() {
   const [hives,   setHives]   = useState<Hive[]>([])
   const [error,   setError]   = useState<string | null>(null)
   const [choosing, setChoosing] = useState(false)
+  const [tasks,   setTasks]   = useState<Task[]>([])
+  const [friend,  setFriend]  = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -32,6 +38,8 @@ export default function Today() {
       const p = await pickPlace(all)
       setHives(p ? await loadHives(p.apiary_id) : [])
       setPlace(p); setPlaces(all); setError(null)
+      isThere().then(setFriend).catch(() => {})
+      setTasks(((await loadTasks()) ?? []).filter(t => t.due_date <= todayISO()))
     } catch (e: any) { setError(e.message) }
   }, [])
   useFocusEffect(useCallback(() => { load() }, [load]))
@@ -61,7 +69,7 @@ export default function Today() {
       <ScrollView contentContainerStyle={{ paddingBottom: BAR_SPACE + 30 }}>
         <Hero photo>
           <View style={k.between}>
-            <View style={s.date}><Ionicons name="sunny" size={20} color={kit.honey} /><T w="semi" size={15} color="#fff" lines={1}>{`${WEEKDAYS[now.getDay()]} ${formatDateAr(now, 'dayMonth')}`.replace(/ /g, '\u00A0')}</T></View>
+            <Pressable onPress={() => router.push('/(app)/calendar' as any)} accessibilityRole="button" accessibilityHint="يفتح التقويم" style={({ pressed }) => [s.date, pressed && k.pressed]}><Ionicons name="calendar-outline" size={20} color={kit.honey} /><T w="semi" size={15} color="#fff" lines={1}>{`${WEEKDAYS[now.getDay()]} ${formatDateAr(now, 'dayMonth')}`.replace(/ /g, '\u00A0')}</T></Pressable>
             <IconButton icon="person-outline" label="الحساب" dark onPress={account} />
           </View>
 
@@ -110,6 +118,9 @@ export default function Today() {
         {!error && place && (
           <View style={k.body}>
             <Waiting places={places ?? []} />
+            {friend && <Button label="تحدث مع رفيق" icon="chatbubble-ellipses-outline" look="dark" small onPress={() => router.push('/(app)/assistant' as any)} />}
+            {tasks.length > 0 && <T w="bold" size={20}>مهام اليوم</T>}
+            {tasks.map(t => <TaskCard key={t.task_id} task={t} onChange={load} />)}
             {active.length > 0 && (
               <Card style={{ gap: 12 }}>
                 <View style={k.between}><T w="bold" size={20} lines={1} style={{ flexShrink: 1 }}>{place.name}</T><T size={16} color={kit.ink2}>{countHives(active.length)}</T></View>
@@ -149,7 +160,7 @@ export default function Today() {
 }
 
 const s = StyleSheet.create({
-  date:  { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: 22, paddingHorizontal: 14, minHeight: 44, minWidth: 250 },
+  date:  { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: 22, paddingHorizontal: 14, minHeight: 56, minWidth: 236 },
   pulse: { flexDirection: 'row', height: 14, borderRadius: 7, overflow: 'hidden', gap: 3, backgroundColor: kit.alt },
   count: { flex: 1, borderRadius: 16, minHeight: 72, alignItems: 'center', justifyContent: 'center' },
   no:    { minWidth: 56, height: 56, paddingHorizontal: 6, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },

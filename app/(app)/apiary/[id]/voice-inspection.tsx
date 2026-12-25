@@ -8,6 +8,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { todayISO } from '../../../../lib/attention'
 import { addPart, discard } from '../../../../lib/recordings'
+import { SPEECH } from '../../../../lib/speech'
 import { kit } from '../../../../lib/theme'
 import { Button, Card, k, T, Tip } from '../../../../components/kit'
 import { ScreenHead } from '../../../../components/RecordList'
@@ -16,13 +17,6 @@ import { ScreenHead } from '../../../../components/RecordList'
 const PIECE = 600, PIECE_MAX = 660
 const QUIET_DB = -38
 
-// Speech needs little: about 2.4 MB per 10 minutes
-const SPEECH: Audio.RecordingOptions = {
-  isMeteringEnabled: true,
-  android: { extension: '.m4a', outputFormat: Audio.AndroidOutputFormat.MPEG_4, audioEncoder: Audio.AndroidAudioEncoder.AAC, sampleRate: 16000, numberOfChannels: 1, bitRate: 32000 },
-  ios: { extension: '.m4a', outputFormat: Audio.IOSOutputFormat.MPEG4AAC, audioQuality: Audio.IOSAudioQuality.MEDIUM, sampleRate: 16000, numberOfChannels: 1, bitRate: 32000, linearPCMBitDepth: 16, linearPCMIsBigEndian: false, linearPCMIsFloat: false },
-  web: {},
-}
 const clock = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 
 /** Records one hive (hiveId, label) or a walk past all hives. The phone can stay in the pocket. */

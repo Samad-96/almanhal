@@ -43,7 +43,13 @@
         }
       ],
       "@react-native-community/datetimepicker",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "يستخدم المنحل الكاميرا لتصوير الخلايا"
+        }
+      ]
     ],
     "extra": {
       "router": {},

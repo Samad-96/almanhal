@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router'
 import { days } from '../lib/arabic'
 import { daysAgo, type Hive, reasons } from '../lib/attention'
 import { hiveStatusCls, kit } from '../lib/theme'
+import { HivePhoto } from './HivePhoto'
 import { Button, Fact, IconButton, k, Sheet, T, Tip } from './kit'
 
 const HEALTH: Record<number, string> = { 5: 'ممتازة', 4: 'جيدة', 3: 'وسط', 2: 'ضعيفة', 1: 'ضعيفة' }
@@ -27,6 +28,7 @@ export function HiveCard({ hive, placeName, onClose, onStep, onDelete }: {
         </View>
         <IconButton icon="chevron-back" label="الخلية التالية" onPress={() => onStep(1)} />
       </View>
+      <HivePhoto hiveId={hive.hive_id} />
       <Tip look={why.length ? 'bad' : hive.status === 'active' ? 'ok' : 'soft'}>
         {hive.status !== 'active' ? hiveStatusCls[hive.status]?.label ?? hive.status : why.join(' · ') || 'كل شيء جيد'}
       </Tip>

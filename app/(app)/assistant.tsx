@@ -51,7 +51,7 @@ export default function Assistant() {
       const a = await chat(m)
       if (a.heard) add('user', a.heard)
       add('assistant', a.reply); setCards(c => [...c, ...a.proposals])
-    } catch (e: any) { setError(e.message); if ('text' in m) setText(m.text) }
+    } catch (e: any) { setError(e.message); if ('text' in m) { setText(m.text); setLines(l => (l ?? []).slice(0, -1)) } }
     lock.current = false; setBusy(false)
   }
 

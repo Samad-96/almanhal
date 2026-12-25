@@ -191,13 +191,39 @@ test('Supabase: reads past 1000 rows and reports errors', async () => {
 
 test('Gemini: key in the header, not in the address; blocked answers are errors', async () => {
   let url = '', headers: any
-  const ok = gemini('secret', 'm', (async (u: any, i: any) => { url = u; headers = i.headers; return Response.json({ candidates: [{ content: { parts: [{ text: 'hi' }] } }] }) }) as any)
+  const ok = gemini('secret', ['m'], (async (u: any, i: any) => { url = u; headers = i.headers; return Response.json({ candidates: [{ content: { parts: [{ text: 'hi' }] } }] }) }) as any)
   assert.equal((await ok.generate('s', [])).parts[0].text, 'hi')
   assert.ok(!url.includes('secret')); assert.equal(headers['x-goog-api-key'], 'secret')
-  await assert.rejects(gemini('k', 'm', (async () => Response.json({ promptFeedback: { blockReason: 'SAFETY' } })) as any).generate('s', []), /SAFETY/)
+  await assert.rejects(gemini('k', ['m'], (async () => Response.json({ promptFeedback: { blockReason: 'SAFETY' } })) as any).generate('s', []), /SAFETY/)
 })
 
 test('the field list for the AI names every kind', () => {
   for (const k of ['inspection', 'treatment', 'expense', 'harvest', 'visit', 'host_payment', 'task']) assert.match(describeRecords(), new RegExp(`^${k} `, 'm'))
   assert.ok(memoryStore({}))
+})
+
+test('an overloaded AI is tried again, then replaced, then reported as busy', async () => {
+  const { gemini, BusyError } = await import('../gemini.ts')
+  const run = async (statuses: number[]) => {
+    const asked: string[] = []
+    const fake = (async (url: string) => {
+      asked.push(url.match(/models\/([^:]+)/)![1])
+      const status = statuses.shift()!
+      return new Response(JSON.stringify(status === 200 ? { candidates: [{ content: { parts: [{ text: 'ok' }] } }] } : {}), { status })
+    }) as unknown as typeof fetch
+    const model = gemini('k', ['big', 'small'], fake, 0)
+    return { asked, model }
+  }
+  let r = await run([503, 200]); await r.model.generate('', []); assert.deepEqual(r.asked, ['big', 'big'])
+  r = await run([503, 429, 200, 200]); await r.model.generate('', []); await r.model.generate('', []); assert.deepEqual(r.asked, ['big', 'big', 'small', 'small'])
+  r = await run([503, 503, 503]); await assert.rejects(r.model.generate('', []), BusyError)
+  const slow: string[] = []
+  const hanging = ((url: string, init: RequestInit) => {
+    slow.push(url.match(/models\/([^:]+)/)![1])
+    if (slow.length === 3) return Promise.resolve(Response.json({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }))
+    return new Promise((_, no) => { const keep = setTimeout(() => {}, 1000); init.signal!.addEventListener('abort', () => { clearTimeout(keep); no(init.signal!.reason) }) })
+  }) as unknown as typeof fetch
+  await gemini('k', ['big', 'small'], hanging, 0, 30).generate('', [])
+  assert.deepEqual(slow, ['big', 'big', 'small'])
+  r = await run([400]); await assert.rejects(r.model.generate('', []), /Gemini 400/); assert.equal(r.asked.length, 1)
 })

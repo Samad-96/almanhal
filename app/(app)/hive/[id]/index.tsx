@@ -29,7 +29,7 @@ export default function HiveRecord() {
 
   const load = useCallback(async () => {
     const [h, ...lists] = await Promise.all([
-      supabase.from('hives').select('*, apiaries(name)').eq('hive_id', id).single(),
+      supabase.from('hives').select('*, apiaries!apiary_id(name)').eq('hive_id', id).single(),
       ...KINDS.map(kind => supabase.from(spec(kind).table).select('*, apiaries(name, season_start)').eq('hive_id', id)),
     ])
     const err = h.error ?? lists.find(l => l.error)?.error

@@ -1,11 +1,12 @@
 // Talks to رفيق on the server (supabase/functions/assistant).
+import { FunctionRegion } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 
 export interface Proposal { proposal_id: string; kind: string; summary: string }
 export interface Answer { heard: string | null; reply: string; proposals: Proposal[] }
 
 async function call(body: Record<string, unknown>): Promise<any> {
-  const { data, error } = await supabase.functions.invoke('assistant', { body })
+  const { data, error } = await supabase.functions.invoke('assistant', { body, region: FunctionRegion.EuCentral1 })
   if (!error) return data
   const said = await (error as any).context?.json?.().catch(() => null)
   throw new Error(said?.error ?? 'لا أستطيع الوصول إلى رفيق الآن. تحقّق من الإنترنت.')

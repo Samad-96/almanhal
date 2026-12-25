@@ -28,7 +28,7 @@ export function HiveCard({ hive, placeName, onClose, onStep, onDelete }: {
         </View>
         <IconButton icon="chevron-back" label="الخلية التالية" onPress={() => onStep(1)} />
       </View>
-      <HivePhoto hiveId={hive.hive_id} />
+      <HivePhoto hiveId={hive.hive_id} add />
       <Tip look={why.length ? 'bad' : hive.status === 'active' ? 'ok' : 'soft'}>
         {hive.status !== 'active' ? hiveStatusCls[hive.status]?.label ?? hive.status : why.join(' · ') || 'كل شيء جيد'}
       </Tip>

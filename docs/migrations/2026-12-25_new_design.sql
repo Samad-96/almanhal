@@ -12,7 +12,10 @@ create table if not exists hive_positions (
   user_id   uuid not null references auth.users(id) on delete cascade,
   row_no    smallint not null,
   col_no    smallint not null,
-  primary key (apiary_id, hive_id)
+  -- Not a primary key on (apiary_id, hive_id): the API would then see a second link
+  -- between hives and apiaries and refuse every "hive with its apiary" request.
+  position_id uuid primary key default gen_random_uuid(),
+  unique (apiary_id, hive_id)
 );
 alter table hive_positions enable row level security;
 drop policy if exists "own data" on hive_positions;

@@ -48,7 +48,7 @@ export function RecordForm({ kind }: { kind: Kind }) {
     (async () => {
       // The hive's current place is stored with the record, so history stays right after a move
       const owner = s.owner === 'hive'
-        ? await supabase.from('hives').select('label, apiary_id, apiaries(name)').eq('hive_id', ownerId).single()
+        ? await supabase.from('hives').select('label, apiary_id, apiaries!apiary_id(name)').eq('hive_id', ownerId).single()
         : await supabase.from('apiaries').select('name').eq('apiary_id', ownerId).single()
       const record = recordId ? await supabase.from(s.table).select('*').eq(s.pk, recordId).single() : null
       if (s.optionalColumn && (await supabase.from(s.table).select(s.optionalColumn).limit(1)).error) setHidden(s.optionalColumn)

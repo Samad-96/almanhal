@@ -1,98 +1,49 @@
 import { useState } from 'react'
-import {
-  View, Text, TextInput, TouchableOpacity,
-  StyleSheet, KeyboardAvoidingView, Platform, ActivityIndicator,
-} from 'react-native'
+import { KeyboardAvoidingView, ScrollView, TextInput, View } from 'react-native'
+import { StatusBar } from 'expo-status-bar'
 import { supabase } from '../lib/supabase'
-import { colors, fontSizes } from '../lib/theme'
+import { font, kit } from '../lib/theme'
+import { Button, Hero, IconButton, k, T, Tip } from '../components/kit'
+
+const input = { flex: 1, minHeight: 64, borderRadius: 18, borderWidth: 2, borderColor: '#D8D5C9', backgroundColor: kit.card, paddingHorizontal: 16, fontFamily: font.semi, fontSize: 18, color: kit.ink, textAlign: 'left', writingDirection: 'ltr' } as const
 
 export default function SignIn() {
-  const [email, setEmail]       = useState('')
+  const [email,    setEmail]    = useState('')
   const [password, setPassword] = useState('')
-  const [loading, setLoading]   = useState(false)
-  const [error, setError]       = useState<string | null>(null)
+  const [visible,  setVisible]  = useState(false)
+  const [busy,     setBusy]     = useState(false)
+  const [error,    setError]    = useState<string | null>(null)
 
-  async function handleSignIn() {
-    if (!email || !password) { setError('يرجى إدخال البريد وكلمة المرور'); return }
-    setLoading(true); setError(null)
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error) setError(error.message)
-    setLoading(false)
-    // Navigation happens automatically via Stack.Protected in _layout.tsx
+  async function enter() {
+    if (busy) return
+    if (!email.trim() || !password) { setError('اكتب البريد وكلمة المرور.'); return }
+    setBusy(true); setError(null)
+    const { error: e } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+    if (e) setError(e.message === 'Invalid login credentials' ? 'البريد أو كلمة المرور غير صحيحة.' : e.name === 'AuthRetryableFetchError' ? 'لا يوجد اتصال الآن. تحقّق من الإنترنت.' : e.message)
+    setBusy(false) // the start screen opens by itself, see app/_layout.tsx
   }
 
   return (
-    <KeyboardAvoidingView
-      style={s.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
-      <View style={s.inner}>
-
-        {/* Logo / title */}
-        <Text style={s.emoji}>🐝</Text>
-        <Text style={s.title}>المنحل</Text>
-        <Text style={s.subtitle}>إدارة المناحل</Text>
-
-        {/* Error */}
-        {error && (
-          <View style={s.errorBox}>
-            <Text style={s.errorText}>{error}</Text>
+    <KeyboardAvoidingView style={k.screen} behavior="height">
+      <StatusBar style="light" />
+      <ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
+        <Hero photo><View style={{ height: 60 }} /><T w="bold" size={44} color="#fff" style={{ lineHeight: 66 }}>المنحل</T><T size={19} color={kit.onDark}>أهلاً بك. سجّل الدخول لترى خلاياك.</T></Hero>
+        <View style={[k.body, { gap: 20 }]}>
+          {error && <Tip look="bad">{error}</Tip>}
+          <View style={{ gap: 8 }}>
+            <T w="bold">البريد الإلكتروني</T>
+            <View style={k.row}><TextInput style={input} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} autoComplete="email" keyboardType="email-address" accessibilityLabel="البريد الإلكتروني" /></View>
           </View>
-        )}
-
-        {/* Inputs */}
-        <TextInput
-          style={s.input}
-          placeholder="البريد الإلكتروني"
-          placeholderTextColor={colors.gray[400]}
-          value={email}
-          onChangeText={setEmail}
-          autoCapitalize="none"
-          keyboardType="email-address"
-          textAlign="right"
-        />
-        <TextInput
-          style={s.input}
-          placeholder="كلمة المرور"
-          placeholderTextColor={colors.gray[400]}
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          textAlign="right"
-        />
-
-        {/* Sign in button */}
-        <TouchableOpacity
-          style={[s.btn, loading && s.btnDisabled]}
-          onPress={handleSignIn}
-          disabled={loading}
-          activeOpacity={0.85}
-        >
-          {loading
-            ? <ActivityIndicator color={colors.white} />
-            : <Text style={s.btnText}>دخول</Text>
-          }
-        </TouchableOpacity>
-
-      </View>
+          <View style={{ gap: 8 }}>
+            <T w="bold">كلمة المرور</T>
+            <View style={k.row}>
+              <TextInput style={input} value={password} onChangeText={setPassword} secureTextEntry={!visible} autoCapitalize="none" autoCorrect={false} autoComplete="current-password" accessibilityLabel="كلمة المرور" onSubmitEditing={enter} />
+              <IconButton icon={visible ? 'eye-off-outline' : 'eye-outline'} label={visible ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'} onPress={() => setVisible(v => !v)} />
+            </View>
+          </View>
+          <Button label={busy ? 'لحظة…' : 'دخول'} onPress={enter} />
+        </View>
+      </ScrollView>
     </KeyboardAvoidingView>
   )
 }
-
-const s = StyleSheet.create({
-  root:       { flex: 1, backgroundColor: colors.gray[900] },
-  inner:      { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 32 },
-  emoji:      { fontSize: 56, marginBottom: 8 },
-  title:      { fontSize: fontSizes['3xl'], fontWeight: '800', color: colors.white, marginBottom: 4 },
-  subtitle:   { fontSize: fontSizes.base, color: colors.gray[400], marginBottom: 36 },
-  errorBox:   { width: '100%', backgroundColor: colors.red[50], borderRadius: 12, padding: 12, marginBottom: 16 },
-  errorText:  { color: colors.red[600], fontSize: fontSizes.sm, textAlign: 'center' },
-  input: {
-    width: '100%', backgroundColor: colors.gray[800], borderRadius: 14,
-    paddingHorizontal: 16, paddingVertical: 14, color: colors.white,
-    fontSize: fontSizes.base, marginBottom: 12, borderWidth: 1, borderColor: colors.gray[700],
-  },
-  btn:        { width: '100%', backgroundColor: colors.amber[500], borderRadius: 14, paddingVertical: 15, alignItems: 'center', marginTop: 8 },
-  btnDisabled:{ opacity: 0.6 },
-  btnText:    { color: colors.white, fontSize: fontSizes.lg, fontWeight: '700' },
-})

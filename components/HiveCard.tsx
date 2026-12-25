@@ -36,7 +36,10 @@ export function HiveCard({ hive, placeName, onClose, onStep, onDelete }: {
           <View style={k.row}><Fact label="براويز الحضنة" value={/^\d+$/.test(i.brood_pattern ?? '') ? i.brood_pattern! : '–'} /><Fact label="العسل" value={STORES[i.honey_stores ?? ''] ?? '–'} /></View>
         </>
       )}
-      <Button label={`فحص خلية ${hive.label}`} icon="clipboard-outline" onPress={() => open('/add-inspection')} />
+      <View style={k.row}>
+        <Button label="فحص بالصوت" icon="mic" style={{ flex: 1.3 }} onPress={() => { onClose(); router.push(`/(app)/apiary/${hive.apiary_id}/voice-inspection?hiveId=${hive.hive_id}&label=${encodeURIComponent(hive.label)}` as any) }} />
+        <Button label="يدوي" icon="clipboard-outline" look="soft" style={{ flex: 1 }} onPress={() => open('/add-inspection')} />
+      </View>
       <View style={k.row}>
         <Button label="السجل الكامل" look="dark" small style={{ flex: 1 }} onPress={() => open()} />
         <Button label="تعديل" look="soft" small style={{ flex: 1 }} onPress={() => open('/edit')} />

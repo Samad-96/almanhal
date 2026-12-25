@@ -9,7 +9,7 @@ import { period, type Place } from '../lib/places'
 import { kit } from '../lib/theme'
 import { Button, Card, type IconName, k, shadow, Sheet, T, Tip } from './kit'
 
-type Tab = 'today' | 'apiary' | 'results'
+type Tab = 'today' | 'apiary' | 'map'
 type HiveForm = { path: string; title: string }
 
 export const BAR_SPACE = 120
@@ -27,7 +27,7 @@ export function BottomBar({ tab, place, hives, onChangePlace }: { tab: Tab; plac
   const go = (t: Tab) => {
     if (t === tab) return
     if (t === 'today') router.dismissTo('/(app)')
-    else if (t === 'results') router.push('/(app)/cost-per-kg')
+    else if (t === 'map') router.push('/(app)/map')
     else router.push((place ? `/(app)/apiary/${place.apiary_id}` : '/(app)/apiary/add') as any)
   }
   const item = (t: Tab, label: string, icon: IconName) => (
@@ -57,7 +57,7 @@ export function BottomBar({ tab, place, hives, onChangePlace }: { tab: Tab; plac
         <Pressable onPress={() => setMenu(true)} accessibilityRole="button" accessibilityLabel="إضافة" style={({ pressed }) => [b.add, k.glow, pressed && k.pressed]}>
           <Ionicons name="add" size={36} color={kit.ink} />
         </Pressable>
-        {item('results', 'النتائج', 'stats-chart-outline')}
+        {item('map', 'الخريطة', 'map-outline')}
       </View>
 
       <Sheet open={menu} onClose={() => setMenu(false)} title="ماذا تضيف؟">

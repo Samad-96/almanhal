@@ -61,7 +61,8 @@ export default function HiveRecord() {
               <Fact label="الملكة منذ" value={hive.queen_installed ? formatDateAr(hive.queen_installed, 'monthYear') : 'غير معروف'} />
             </View>
             {hive.origin && hive.origin !== 'unknown' && <T size={16} color={kit.ink2}>الأصل: {hiveOriginCls[hive.origin]?.label}</T>}
-            <Button label="فحص" icon="clipboard-outline" onPress={() => go('add-inspection')} />
+            {hive.status === 'active' && <Button label="فحص بالصوت" icon="mic" onPress={() => router.push(`/(app)/apiary/${hive.apiary_id}/voice-inspection?hiveId=${id}&label=${encodeURIComponent(hive.label)}` as any)} />}
+            <Button label="فحص يدوي" icon="clipboard-outline" look="soft" small onPress={() => go('add-inspection')} />
             <View style={k.row}>
               <Button label="علاج" icon="medkit-outline" look="soft" small style={{ flex: 1 }} onPress={() => go('add-treatment')} />
               <Button label="مصروف" icon="cash-outline" look="soft" small style={{ flex: 1 }} onPress={() => go('add-expense')} />

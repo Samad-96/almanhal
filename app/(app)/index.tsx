@@ -11,6 +11,7 @@ import { isCurrent, loadHives, loadPlaces, pickPlace, type Place, rememberPlace 
 import { hiveLook, kit } from '../../lib/theme'
 import { Button, Card, Hero, IconButton, k, T, Tip } from '../../components/kit'
 import { BAR_SPACE, BottomBar } from '../../components/BottomBar'
+import { Waiting } from '../../components/Waiting'
 import { PlaceSheet } from '../../components/PlaceSheet'
 
 const WEEKDAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']
@@ -92,22 +93,23 @@ export default function Today() {
                     {first ? `خلية ${first.label} تحتاجك اليوم.` : past ? 'هذا موسم سابق.' : active.length ? 'كل شيء على ما يرام اليوم.' : 'لا خلايا هنا بعد.'}
                   </T>
                   <T size={17} color={kit.onDark}>
-                    {first ? `${reasons(first).join('، ')}.` : past ? 'اختر مكانك الحالي لترى ما يحتاجك.' : active.length ? 'لا توجد خلية تحتاج انتباهك.' : 'أضف خلاياك لتبدأ.'}
+                    {first ? `${reasons(first).join('، ')}.` : past ? 'اختر مكانك الحالي لترى ما يحتاجك.' : active.length ? 'لا توجد خلية تحتاج انتباهك.' : 'امشِ بين الخلايا وتكلّم، فأضيفها وحدي.'}
                   </T>
                 </View>
               </View>
-              {first && <Button label={`فحص خلية ${first.label}`} icon="clipboard-outline" onPress={() => router.push(`/(app)/hive/${first.hive_id}/add-inspection`)} />}
+              {first && <Button label={`فحص خلية ${first.label}`} icon="mic" onPress={() => router.push(`/(app)/apiary/${place.apiary_id}/voice-inspection?hiveId=${first.hive_id}&label=${encodeURIComponent(first.label)}` as any)} />}
               {past
                 ? <Button label="اختيار المكان" icon="location" onPress={() => setChoosing(true)} />
                 : active.length
                   ? <Button label="سجّل كل الخلايا بالصوت" icon="mic" look={first ? 'glass' : 'honey'} small={!!first} onPress={voice} />
-                  : <Button label="خلية جديدة" icon="add" onPress={() => router.push(`/(app)/apiary/${place.apiary_id}/add-hive`)} />}
+                  : <><Button label="ابدأ أول فحص بالصوت" icon="mic" onPress={voice} /><Button label="خلية جديدة" icon="add" look="glass" small onPress={() => router.push(`/(app)/apiary/${place.apiary_id}/add-hive`)} /></>}
             </>
           )}
         </Hero>
 
         {!error && place && (
           <View style={k.body}>
+            <Waiting places={places ?? []} />
             {active.length > 0 && (
               <Card style={{ gap: 12 }}>
                 <View style={k.between}><T w="bold" size={20} lines={1} style={{ flexShrink: 1 }}>{place.name}</T><T size={16} color={kit.ink2}>{countHives(active.length)}</T></View>

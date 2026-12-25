@@ -10,6 +10,8 @@ export interface Place {
   region:       string | null
   season_start: string | null
   season_end:   string | null
+  gps_lat:      number | null
+  gps_lng:      number | null
 }
 
 export const isCurrent = (p: Place) => !p.season_end || p.season_end >= todayISO()
@@ -17,7 +19,7 @@ export const period = (p: Place) => (p.season_start ? formatDateAr(p.season_star
 
 /** Newest stay first. */
 export async function loadPlaces(): Promise<Place[]> {
-  const { data, error } = await supabase.from('apiaries').select('apiary_id, name, region, season_start, season_end')
+  const { data, error } = await supabase.from('apiaries').select('apiary_id, name, region, season_start, season_end, gps_lat, gps_lng')
   if (error) throw new Error(error.message)
   return (data as Place[]).sort((a, b) => (b.season_start ?? '').localeCompare(a.season_start ?? ''))
 }

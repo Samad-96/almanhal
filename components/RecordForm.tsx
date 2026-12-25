@@ -3,11 +3,27 @@ import { Alert } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useAuth } from '../contexts/AuthContext'
 import { todayISO } from '../lib/attention'
-import { emptyValues, type Kind, missing, spec, toRow, toValues, type Values } from '../lib/records'
+import { emptyValues, type FieldSpec, type Kind, missing, spec, toRow, toValues, type Values } from '../lib/records'
 import { supabase } from '../lib/supabase'
 import { DateField, Field, ManyField, NumberField, OneField, TextField } from './fields'
 import { FormScreen } from './FormScreen'
 import { Tip } from './kit'
+
+export function RecordField({ f, values, onChange, error }: { f: FieldSpec; values: Values; onChange: (v: any) => void; error?: boolean }) {
+  const base = { label: f.label, required: 'required' in f && f.required, error }
+  const v = values[f.k]
+  switch (f.type) {
+    case 'date':   return <DateField   {...base} value={v as string} onChange={onChange} />
+    case 'number': return <NumberField {...base} value={v as string} onChange={onChange} unit={f.unit} decimals={f.decimals} />
+    case 'one':    return <OneField    {...base} options={f.options} value={v as string | null} onChange={onChange} />
+    case 'flags':  return <ManyField   {...base} options={f.options} value={v as string[]} onChange={onChange} />
+    case 'sum': {
+      const n = Number(values[f.of[0]]) * Number(values[f.of[1]])
+      return <Field label={f.label}><Tip>{n > 0 ? `${n.toLocaleString('en-US')} ${f.unit}` : 'تُحسب وحدها'}</Tip></Field>
+    }
+    default:       return <TextField   {...base} value={v as string} onChange={onChange} long={f.type === 'long'} phone={f.type === 'phone'} placeholder={f.placeholder} />
+  }
+}
 
 /** Add or edit one record. Editing is decided by the record's id in the address. */
 export function RecordForm({ kind }: { kind: Kind }) {
@@ -83,21 +99,7 @@ export function RecordForm({ kind }: { kind: Kind }) {
 
   return (
     <FormScreen title={recordId ? `تعديل: ${s.title}` : s.title} sub={sub} loading={loading} busy={busy} dirty={dirty} error={error} onSave={save} onDelete={recordId && !failed ? remove : undefined}>
-      {!failed && s.fields.filter(f => f.k !== hidden).map(f => {
-        const base = { label: f.label, required: 'required' in f && f.required, error: errors.includes(f.k) }
-        const v = values[f.k], on = set(f.k)
-        switch (f.type) {
-          case 'date':   return <DateField   key={f.k} {...base} value={v as string} onChange={on} />
-          case 'number': return <NumberField key={f.k} {...base} value={v as string} onChange={on} unit={f.unit} decimals={f.decimals} />
-          case 'one':    return <OneField    key={f.k} {...base} options={f.options} value={v as string | null} onChange={on} />
-          case 'flags':  return <ManyField   key={f.k} {...base} options={f.options} value={v as string[]} onChange={on} />
-          case 'sum': {
-            const n = Number(values[f.of[0]]) * Number(values[f.of[1]])
-            return <Field key={f.k} label={f.label}><Tip>{n > 0 ? `${n.toLocaleString('en-US')} ${f.unit}` : 'تُحسب وحدها'}</Tip></Field>
-          }
-          default:       return <TextField   key={f.k} {...base} value={v as string} onChange={on} long={f.type === 'long'} phone={f.type === 'phone'} placeholder={f.placeholder} />
-        }
-      })}
+      {!failed && s.fields.filter(f => f.k !== hidden).map(f => <RecordField key={f.k} f={f} values={values} onChange={set(f.k)} error={errors.includes(f.k)} />)}
     </FormScreen>
   )
 }

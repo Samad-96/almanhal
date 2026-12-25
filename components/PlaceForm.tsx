@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import * as Location from 'expo-location'
 import { useAuth } from '../contexts/AuthContext'
 import { todayISO } from '../lib/attention'
 import { SYRIAN_MONTHS } from '../lib/dates'
@@ -10,6 +8,8 @@ import { supabase } from '../lib/supabase'
 import { DateField, Field, NumberField, OneField, type Option, TextField } from './fields'
 import { FormScreen } from './FormScreen'
 import { Button, Tip } from './kit'
+import type { Point } from './BeeMap'
+import { PickPoint, whereAmI } from './PickPoint'
 
 const YES_NO: Option[] = [{ value: 'yes', label: 'نعم' }, { value: 'no', label: 'لا' }]
 const FREQ:   Option[] = [{ value: 'one-time', label: 'مرة واحدة' }, { value: 'monthly', label: 'شهري' }, { value: 'seasonal', label: 'موسمي' }]
@@ -33,6 +33,7 @@ export function PlaceForm({ mode }: { mode: 'add' | 'edit' }) {
   const [busy,     setBusy]     = useState(false)
   const [locating, setLocating] = useState(false)
   const [dirty,    setDirty]    = useState(false)
+  const [onMap,    setOnMap]    = useState(false)
   const [gap,      setGap]      = useState(false)
   const [error,    setError]    = useState<string | null>(null)
 
@@ -52,18 +53,8 @@ export function PlaceForm({ mode }: { mode: 'add' | 'edit' }) {
 
   const set = (key: keyof typeof v) => (x: any) => { setV(p => ({ ...p, [key]: x })); setDirty(true); if (key === 'name') setGap(false) }
 
-  async function here() {
-    setLocating(true)
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync()
-      if (status !== 'granted') Alert.alert('لا أستطيع تحديد موقعك', 'اسمح للتطبيق بالوصول إلى الموقع من إعدادات الهاتف.')
-      else {
-        const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High })
-        setV(p => ({ ...p, lat: coords.latitude.toFixed(6), lng: coords.longitude.toFixed(6) })); setDirty(true)
-      }
-    } catch { Alert.alert('لم أجد موقعك', 'جرّب مرة أخرى في مكان مفتوح.') }
-    setLocating(false)
-  }
+  const setPoint = (p: Point) => { setV(x => ({ ...x, lat: p.lat.toFixed(6), lng: p.lng.toFixed(6) })); setDirty(true) }
+  async function here() { setLocating(true); const p = await whereAmI(); if (p) setPoint(p); setLocating(false) }
 
   async function save() {
     if (failed) return
@@ -96,6 +87,8 @@ export function PlaceForm({ mode }: { mode: 'add' | 'edit' }) {
           <Field label="أين هو؟">
             {v.lat ? <Tip look="ok">الموقع محفوظ</Tip> : null}
             <Button label={locating ? 'أبحث عن موقعك…' : v.lat ? 'تحديث: موقعي الآن' : 'موقعي الآن'} icon="location-outline" look="soft" small onPress={() => { if (!locating) here() }} />
+            <Button label="اختر على الخريطة" icon="map-outline" look="soft" small onPress={() => setOnMap(true)} />
+            {onMap && <PickPoint start={v.lat && v.lng ? { lat: Number(v.lat), lng: Number(v.lng) } : null} onClose={() => setOnMap(false)} onPick={p => { setPoint(p); setOnMap(false) }} />}
           </Field>
           <OneField label="هل للأرض صاحب؟" options={YES_NO} value={v.owner} onChange={set('owner')} />
           {v.owner === 'yes' && (

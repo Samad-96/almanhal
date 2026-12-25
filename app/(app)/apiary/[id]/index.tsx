@@ -6,12 +6,16 @@ import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../../../lib/supabase'
 import { visits } from '../../../../lib/arabic'
 import { byLabel, dueHives, type Hive, stateOf } from '../../../../lib/attention'
+import { useAuth } from '../../../../contexts/AuthContext'
+import { loadOrder, saveOrder } from '../../../../lib/order'
+import { rearrange } from '../../../../lib/voice'
 import { isCurrent, loadHives, loadPlaces, period, type Place, rememberPlace } from '../../../../lib/places'
 import { hiveLook, kit } from '../../../../lib/theme'
 import { Button, Card, Chip, Hero, IconButton, type IconName, k, T, Tip } from '../../../../components/kit'
 import { BAR_SPACE, BottomBar } from '../../../../components/BottomBar'
 import { HiveCard } from '../../../../components/HiveCard'
 import { Honeycomb } from '../../../../components/Honeycomb'
+import { Waiting } from '../../../../components/Waiting'
 import { PlaceSheet } from '../../../../components/PlaceSheet'
 
 type Show = 'all' | 'attention' | 'problem' | 'late' | 'good'
@@ -31,18 +35,22 @@ export default function Apiary() {
   const [show,    setShow]    = useState<Show>(wanted ?? 'all')
   const [openId,  setOpenId]  = useState<string | null>(null)
   const [choosing, setChoosing] = useState(false)
+  const { session } = useAuth()
+  const [order,   setOrder]   = useState<string[][] | null>(null)
+  const [moving,  setMoving]  = useState<{ rows: string[][]; first: string | null } | null>(null)
 
   const load = useCallback(async () => {
     try {
-      const [all, h, seen, harvests, rent] = await Promise.all([
+      const [all, h, seen, harvests, rent, rows] = await Promise.all([
         loadPlaces(), loadHives(id),
         supabase.from('visit_logs').select('visit_id', { count: 'exact', head: true }).eq('apiary_id', id),
         supabase.from('harvests').select('kg_total').eq('apiary_id', id),
         supabase.from('host_payments').select('amount').eq('apiary_id', id),
+        loadOrder(id),
       ])
       const failed = seen.error ?? harvests.error ?? rent.error
       if (failed) throw new Error(failed.message)
-      setPlaces(all); setHives(h.sort(byLabel))
+      setPlaces(all); setHives(h.sort(byLabel)); setOrder(rows); setMoving(null)
       setTotals({
         visits: seen.count ?? 0,
         kg:   (harvests.data ?? []).reduce((t, r) => t + Number(r.kg_total ?? 0), 0),
@@ -62,6 +70,23 @@ export default function Apiary() {
     const st = stateOf(h)
     return show === 'all' || (show === 'attention' ? attention.has(h.hive_id) : show === 'good' ? st === 'good' || st === 'fair' : st === show)
   }), [hives, show, attention])
+  // The real standing order, once he walked past them. Filters then only fade the others.
+  const byId = useMemo(() => new Map(hives.map(h => [h.hive_id, h])), [hives])
+  const rows = (moving?.rows ?? order ?? []).map(r => r.map(x => byId.get(x)).filter((h): h is Hive => !!h && h.status === 'active')).filter(r => r.length)
+  const placedIds = new Set(rows.flat().map(h => h.hive_id))
+  const loose = (moving ? hives.filter(h => h.status === 'active') : shown).filter(h => !placedIds.has(h.hive_id))
+  const visible = new Set(shown.map(h => h.hive_id))
+
+  function tap(h: Hive) {
+    if (!moving) { setOpenId(h.hive_id); if (!visible.has(h.hive_id)) setShow('all'); return }
+    if (!moving.first) setMoving({ ...moving, first: h.hive_id })
+    else setMoving({ rows: rearrange(moving.rows, moving.first, h.hive_id), first: null })
+  }
+  async function keepOrder() {
+    try { await saveOrder(id, session!.user.id, rows.map(r => r.map(h => h.hive_id))); await load() }
+    catch (e: any) { Alert.alert('لم يُحفظ الترتيب', e.message) }
+  }
+
   const open = shown.find(h => h.hive_id === openId) ?? null
 
   function step(n: 1 | -1) {
@@ -69,6 +94,7 @@ export default function Apiary() {
     setOpenId(shown[(i + n + shown.length) % shown.length].hive_id)
   }
 
+  const comb = Math.min(width, 520) - 40
   const go = (path: string) => router.push(`/(app)/apiary/${id}/${path}` as any)
 
   function deleteHive(h: Hive) {
@@ -116,6 +142,7 @@ export default function Apiary() {
     ['زيارات', visits(totals.visits), 'car-outline', 'visits'],
     ['حصاد', `${fmt(totals.kg)} كغ`, 'water-outline', 'harvests'],
     ['أجار الأرض', `${fmt(totals.rent)} ل.س`, 'home-outline', 'host-payments'],
+    ['النتائج', 'التكاليف والربح', 'stats-chart-outline', '/(app)/cost-per-kg'],
     ['نقل خلايا', 'إلى مكان آخر', 'swap-horizontal', 'move-hives'],
   ]
 
@@ -138,6 +165,7 @@ export default function Apiary() {
         </Hero>
 
         <View style={k.body}>
+          <Waiting places={places} only={id} />
           {!ready && !error && <ActivityIndicator color={kit.honey} size="large" style={{ marginVertical: 40 }} />}
           {error && (
             <Card style={{ gap: 12 }}>
@@ -149,7 +177,7 @@ export default function Apiary() {
           {ready && !error && (
             <>
               {hives.length === 0
-                ? <Card style={{ gap: 12 }}><T w="bold" size={20}>لا خلايا هنا</T>{current && <Button label="خلية جديدة" icon="add" onPress={() => go('add-hive')} />}</Card>
+                ? <Card style={{ gap: 12 }}><T w="bold" size={20}>لا خلايا هنا</T>{current && <><T color={kit.ink2}>امشِ بينها وقل رقم كل خلية وحالتها، فأضيفها وحدي.</T><Button label="ابدأ أول فحص بالصوت" icon="mic" onPress={() => go('voice-inspection')} /><Button label="خلية جديدة" icon="add" look="soft" small onPress={() => go('add-hive')} /></>}</Card>
                 : (
                   <>
                     <View style={s.wrap}>
@@ -157,9 +185,14 @@ export default function Apiary() {
                       <Chip label="تحتاج انتباه" count={attention.size} on={['attention', 'problem', 'late'].includes(show)} onPress={() => setShow('attention')} />
                       <Chip label="مستقرة" on={show === 'good'} onPress={() => setShow('good')} />
                     </View>
-                    {shown.length
-                      ? <Honeycomb hives={shown} width={Math.min(width, 520) - 40} onPress={h => setOpenId(h.hive_id)} />
-                      : <Tip>لا توجد خلايا هنا.</Tip>}
+                    {moving && <Tip>{moving.first ? `اضغط الآن على الخلية التي تتبادل معها ${byId.get(moving.first)?.label}` : 'اضغط على خلية، ثم على خلية أخرى ليتبادلا المكان.'}</Tip>}
+                    {rows.length > 0 && <Honeycomb hives={[]} rows={rows} width={comb} dim={h => !moving && !visible.has(h.hive_id)} picked={moving?.first} onPress={tap} />}
+                    {rows.length > 0 && loose.length > 0 && <T w="bold">بلا مكان في الرسم</T>}
+                    {loose.length > 0 && <Honeycomb hives={loose} width={comb} picked={moving?.first} onPress={tap} />}
+                    {shown.length === 0 && <Tip>لا توجد خلايا هنا.</Tip>}
+                    {moving
+                      ? <View style={k.row}><Button label="احفظ الترتيب" icon="checkmark" small style={{ flex: 1.4 }} onPress={keepOrder} /><Button label="إلغاء" look="soft" small style={{ flex: 1 }} onPress={() => setMoving(null)} /></View>
+                      : rows.length > 0 && current && <Button label="تصحيح ترتيب الخلايا" icon="swap-horizontal" look="soft" small onPress={() => { setShow('all'); setMoving({ rows: rows.map(r => r.map(h => h.hive_id)), first: null }) }} />}
                     <View style={[s.wrap, { gap: 14 }]}>
                       {Object.values(hiveLook).map(l => (
                         <View key={l.label} style={[k.row, { gap: 6 }]}>
@@ -173,7 +206,7 @@ export default function Apiary() {
               <T w="bold" size={20}>سجلات المكان</T>
               <View style={s.wrap}>
                 {records.map(([label, sub, icon, path]) => (
-                  <Card key={path} onPress={() => go(path)} style={s.rec}>
+                  <Card key={path} onPress={() => (path.startsWith('/') ? router.push(path as any) : go(path))} style={s.rec}>
                     <Ionicons name={icon} size={26} color={kit.ink} />
                     <T w="bold">{label}</T>
                     <T size={16} color={kit.ink2} lines={1}>{sub}</T>

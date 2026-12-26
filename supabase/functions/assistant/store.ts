@@ -21,7 +21,7 @@ export interface Store {
 export const PRIMARY_KEY: Record<string, string> = {
   apiaries: 'apiary_id', hives: 'hive_id', inspections: 'inspection_id',
   health_treatments: 'treatment_id', hive_expenses: 'expense_id', harvests: 'harvest_id',
-  visit_logs: 'visit_id', host_payments: 'payment_id', transit_logs: 'log_id',
+  visit_logs: 'visit_id', host_payments: 'payment_id', transit_logs: 'transit_id',
   tasks: 'task_id', assistant_messages: 'message_id', assistant_memory: 'memory_id',
   assistant_proposals: 'proposal_id',
 }

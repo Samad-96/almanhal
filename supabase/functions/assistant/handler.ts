@@ -46,7 +46,7 @@ async function chat(body: Row, d: Deps): Promise<Row> {
   if (text.length > MAX_TEXT) throw new RequestError(413, 'الرسالة طويلة جداً.')
 
   const [session, history] = await Promise.all([
-    loadSession(d.store, d.userId, d.day),
+    loadSession(d.store, d.userId, d.day, d.now),
     d.store.list('assistant_messages', { eq: { user_id: d.userId }, order: 'created_at', limit: HISTORY }),
   ])
   // Stored first, so the user's words survive if the AI fails

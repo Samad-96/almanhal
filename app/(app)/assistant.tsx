@@ -28,11 +28,13 @@ export default function Assistant() {
   const rec  = useRef<Audio.Recording | null>(null)
   const lock = useRef(false)
 
+  const openCards = () => supabase.from('assistant_proposals').select('proposal_id, kind, summary').eq('status', 'pending').order('created_at')
+
   useEffect(() => {
     (async () => {
       const [m, p] = await Promise.all([
         supabase.from('assistant_messages').select('message_id, role, content').order('created_at', { ascending: false }).limit(40),
-        supabase.from('assistant_proposals').select('proposal_id, kind, summary').eq('status', 'pending').order('created_at'),
+        openCards(),
       ])
       if (m.error) setError(m.error.message)
       setLines((m.data ?? []).reverse().map(x => ({ id: x.message_id, role: x.role, content: x.content })))
@@ -50,8 +52,11 @@ export default function Assistant() {
     try {
       const a = await chat(m)
       if (a.heard) add('user', a.heard)
-      add('assistant', a.reply); setCards(c => [...c, ...a.proposals])
+      add('assistant', a.reply)
+      setCards(c => [...c.filter(x => !a.proposals.some(n => n.proposal_id === x.proposal_id)), ...a.proposals])
     } catch (e: any) { setError(e.message); if ('text' in m) { setText(m.text); setLines(l => (l ?? []).slice(0, -1)) } }
+    const now = await openCards() // he may have changed a card, even if his answer got lost
+    if (now.data) setCards(now.data)
     lock.current = false; setBusy(false)
   }
 

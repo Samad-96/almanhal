@@ -14,16 +14,24 @@ export interface Session {
   ctx:       Context
   memories:  Row[]
   proposals: Proposal[]
+  cards:     Row[]   // open cards and those decided in the last day, newest first
 }
 
-export async function loadSession(store: Store, userId: string, day: string): Promise<Session> {
-  const [apiaries, hives, memories] = await Promise.all([
+export async function loadSession(store: Store, userId: string, day: string, now = new Date()): Promise<Session> {
+  const [apiaries, hives, memories, cards] = await Promise.all([
     store.list('apiaries', { order: 'season_start' }),
     store.list('hives', { order: 'created_at' }),
     store.list('assistant_memory', { order: 'created_at', limit: 200 }),
+    store.list('assistant_proposals', { eq: { user_id: userId }, order: 'created_at', limit: 40 }),
   ])
-  return { store, userId, ctx: { apiaries, hives, day }, memories, proposals: [] }
+  const since = now.getTime() - 86_400_000
+  return { store, userId, ctx: { apiaries, hives, day }, memories, proposals: [],
+    cards: cards.filter(c => c.status === 'pending' || c.status === 'saving' || Date.parse(c.decided_at) >= since) }
 }
+
+const same = (a: unknown, b: unknown) => String(a) === String(b)
+/** Every detail of `a` is also in `b`. Notes are free text and do not count. */
+const within = (a: Row, b: Row) => Object.keys(a).every(k => k === 'notes' || same(a[k], b[k]))
 
 interface Tool {
   description: string
@@ -127,10 +135,13 @@ export const TOOLS: Record<string, Tool> = {
 
   propose_record: {
     description: 'Prepare ONE record for the user to confirm with a button. This does not save it. Call it once per record. '
-      + 'Only include what the user said; never guess values. Kinds and fields (* = required):\n' + describeRecords(),
+      + 'Only include what the user said; never guess values. Never prepare a card again that is already open or saved. '
+      + 'When the user adds or corrects a detail of an open card, send ALL its fields again with that card in replaces. Kinds and fields (* = required):\n' + describeRecords(),
     parameters: obj({
       kind: str('record kind'),
       data: str('JSON object with the fields, e.g. {"hive":"33","check_date":"2026-05-01","overall_health":4}'),
+      replaces: str('id of the open card this one corrects or completes'),
+      again: { type: 'boolean', description: 'true only after the user said that they really want the same record a second time' },
     }, ['kind', 'data']),
     async run(s, args) {
       let data = args.data
@@ -138,7 +149,36 @@ export const TOOLS: Record<string, Tool> = {
         try { data = JSON.parse(data) } catch { throw new InputError('data is not valid JSON.') }
       }
       const p = prepareRecord(s.ctx, args.kind, data)
-      const saved = await s.store.insert('assistant_proposals', { user_id: s.userId, kind: p.kind, payload: p.row, summary: p.summary })
+      const values = { kind: p.kind, payload: p.row, summary: p.summary }
+      const alike = s.cards.filter(c => c.kind === p.kind)
+      let old: Row | undefined
+      if (args.replaces) {
+        old = s.cards.find(c => c.proposal_id === args.replaces && c.status === 'pending')
+        if (!old) throw new InputError('This card is not open any more. Look at the card list.')
+      } else if (args.again !== true) {
+        const open = alike.find(c => c.status === 'pending' && within(p.row, c.payload))
+        if (open && (!p.row.notes || same(p.row.notes, open.payload.notes))) {
+          return { already_open: open.summary, note: 'This card is already on the screen. No second card was made.' }
+        }
+        if (alike.some(c => (c.status === 'saved' || c.status === 'saving') && (within(p.row, c.payload) || within(c.payload, p.row)))) {
+          throw new InputError('This record is ALREADY SAVED, so no card was made. If the user was talking about something else, ignore it. '
+            + 'Only if they just asked for it, ask: "هذا محفوظ من قبل. هل تريد تسجيله مرة ثانية؟" and use again=true after a yes.')
+        }
+        old = alike.find(c => c.status === 'pending' && within(c.payload, p.row)) // the same card with more details
+        if ((open && !old) || (old?.payload.notes && !p.row.notes)) {
+          throw new InputError(`This would lose details of the open card ${(old ?? open)!.proposal_id}. Send all its fields again with that id in replaces.`)
+        }
+      }
+      if (old) {
+        // Only while it is still open, so a card saved in this moment is never touched
+        const [changed] = await s.store.update('assistant_proposals', { proposal_id: old.proposal_id, user_id: s.userId, status: 'pending' }, values)
+        if (!changed) throw new InputError('The user has just decided about this card. Do not prepare it again.')
+        s.cards = s.cards.map(c => c === old ? changed : c)
+        s.proposals = [...s.proposals.filter(x => x.proposal_id !== changed.proposal_id), { proposal_id: changed.proposal_id, kind: p.kind, summary: p.summary }]
+        return { updated: p.summary, saved: false, note: 'The open card was updated. Say it is prepared, not saved.' }
+      }
+      const saved = await s.store.insert('assistant_proposals', { user_id: s.userId, ...values })
+      s.cards.unshift({ status: 'pending', ...saved })
       s.proposals.push({ proposal_id: saved.proposal_id, kind: p.kind, summary: p.summary })
       return { prepared: p.summary, saved: false, note: 'The user sees a card with a save button. Say it is prepared, not saved.' }
     },

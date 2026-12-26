@@ -85,7 +85,7 @@ test('costs are exact and a move of many hives counts once', async () => {
   Object.assign(store.data, {
     visit_logs: [{ visit_id: 1, apiary_id: 'a1', visit_date: '2026-05-02', transport_cost: 150000, supply_cost: 80000 }, { visit_id: 2, apiary_id: 'a1', visit_date: '2026-03-01', transport_cost: 999 }],
     hive_expenses: [{ expense_id: 1, apiary_id: 'a1', expense_date: '2026-05-03', category: 'feeding', amount: 60000 }],
-    transit_logs: ['h33', 'h7', 'h51'].map((h, i) => ({ log_id: i, hive_id: h, from_apiary_id: 'a0', to_apiary_id: 'a1', moved_at: '2026-04-01', driver_cost: 500000 })),
+    transit_logs: ['h33', 'h7', 'h51'].map((h, i) => ({ transit_id: i, hive_id: h, from_apiary_id: 'a0', to_apiary_id: 'a1', moved_at: '2026-04-01', driver_cost: 500000 })),
     harvests: [{ harvest_id: 1, apiary_id: 'a1', harvest_date: '2026-05-10', kg_total: 20, price_per_kg: 45000 }],
   })
   const s = await loadSession(store, 'dad', DAY)
@@ -226,4 +226,69 @@ test('an overloaded AI is tried again, then replaced, then reported as busy', as
   await gemini('k', ['big', 'small'], hanging, 0, 30).generate('', [])
   assert.deepEqual(slow, ['big', 'big', 'small'])
   r = await run([400]); await assert.rejects(r.model.generate('', []), /Gemini 400/); assert.equal(r.asked.length, 1)
+})
+
+// ── Cards that are already open or saved ────────────────────────────────────
+
+const queen = { hive: '33', expense_date: DAY, category: 'queen', amount: 100000 }
+const cure  = { hive: '7', treated_at: DAY, product_name: 'فارواتوس', dosage: '23 مل', cost: 100 }
+const card  = (kind: string, data: any, more = {}) => call('propose_record', { kind, data: JSON.stringify(data), ...more })
+const say   = (store: any, ...steps: any[]) => { const m = scriptedModel([...steps, 'تمام']); return handle({ action: 'chat', text: 'x' }, deps(store, m)).then(r => ({ ...r, m })) }
+
+test("Sam's case: a saved card is known as saved and is not prepared again", async () => {
+  const store = sample()
+  const first = await say(store, [card('expense', queen)])
+  await handle({ action: 'confirm', proposal_id: first.proposals[0].proposal_id }, deps(store))
+  // the AI repeats the saved purchase next to the new treatment, once with an extra detail
+  const next = await say(store, [card('expense', queen), card('expense', { ...queen, quantity: 1 }), card('treatment', cure)])
+  assert.match(next.m.calls[0].system, /محفوظة: مصروف خلية · خلية 33/)
+  assert.deepEqual(next.proposals.map((p: any) => p.kind), ['treatment'])
+  const results = next.m.calls[1].contents.at(-1)!.parts.map((p: any) => p.functionResponse.response.result)
+  assert.match(results[0].error, /ALREADY SAVED/); assert.match(results[1].error, /ALREADY SAVED/)
+  await handle({ action: 'confirm', proposal_id: next.proposals[0].proposal_id }, deps(store))
+  assert.equal(store.data.hive_expenses.length, 1); assert.equal(store.data.health_treatments.length, 1)
+})
+
+test('a real second purchase is possible after a yes; another hive or amount never asks', async () => {
+  const store = sample()
+  const { proposals: [p] } = await say(store, [card('expense', queen)])
+  await handle({ action: 'confirm', proposal_id: p.proposal_id }, deps(store))
+  assert.equal((await say(store, [card('expense', queen, { again: true })])).proposals.length, 1)
+  assert.equal((await say(store, [card('expense', { ...queen, hive: '51' }), card('expense', { ...queen, amount: 90000 })])).proposals.length, 2)
+})
+
+test('an open card is not doubled, and a new detail updates it', async () => {
+  const store = sample()
+  const { product_name, ...rest } = cure
+  const { proposals: [p] } = await say(store, [card('treatment', { ...rest, product_name: 'دواء الفاروا' })])
+  assert.equal((await say(store, [card('treatment', { ...rest, product_name: 'دواء الفاروا' })])).proposals.length, 0)
+  const named = await say(store, [card('treatment', cure, { replaces: p.proposal_id })], [card('treatment', { ...cure, method: 'spray' })])
+  assert.equal(store.data.assistant_proposals.length, 1)
+  assert.deepEqual(named.proposals.map((x: any) => x.proposal_id), [p.proposal_id])
+  assert.match(named.proposals[0].summary, /فارواتوس[^]*الطريقة: رش/)
+  await handle({ action: 'confirm', proposal_id: p.proposal_id }, deps(store))
+  assert.equal(store.data.health_treatments[0].method, 'spray'); assert.equal(store.data.health_treatments[0].product_name, 'فارواتوس')
+})
+
+test('an update never loses details, a decided or foreign card cannot be changed', async () => {
+  const store = sample()
+  const { proposals: [p] } = await say(store, [card('expense', { ...queen, quantity: 2, notes: 'من أحمد' })])
+  await say(store, [card('expense', { ...queen, notes: 'جديد' })], [card('expense', { ...queen, quantity: 2, unit: 'queen' })])
+  assert.equal(store.data.assistant_proposals.length, 1)
+  assert.equal(store.data.assistant_proposals[0].payload.notes, 'من أحمد')
+  // saved in the moment between reading the list and updating the card
+  const s = await loadSession(store, 'dad', DAY, new Date(`${DAY}T09:00:00Z`))
+  await handle({ action: 'confirm', proposal_id: p.proposal_id }, deps(store))
+  const r: any = await runTool(s, 'propose_record', { kind: 'expense', data: { ...queen, amount: 5 }, replaces: p.proposal_id })
+  assert.match(r.error, /just decided/); assert.equal(store.data.hive_expenses[0].amount, 100000)
+  const other = await loadSession(store, 'stranger', DAY, new Date(`${DAY}T09:00:00Z`))
+  assert.equal(other.cards.length, 0)
+})
+
+test('cards decided more than a day ago are forgotten, open ones stay', async () => {
+  const store = sample()
+  const { proposals } = await say(store, [card('expense', queen), card('treatment', cure)])
+  await handle({ action: 'confirm', proposal_id: proposals[0].proposal_id }, deps(store))
+  const later = await loadSession(store, 'dad', '2026-05-22', new Date('2026-05-22T09:00:00Z'))
+  assert.deepEqual(later.cards.map(c => c.kind), ['treatment'])
 })
